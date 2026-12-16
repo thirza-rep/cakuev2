@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { useSyncStore } from './syncStore'
 
 export const useSettingsStore = defineStore('settings', () => {
   // 1. Branding & Identitas Aplikasi
@@ -185,16 +186,19 @@ export const useSettingsStore = defineStore('settings', () => {
     if (phone !== undefined) userPhone.value = phone
     if (address !== undefined) userAddress.value = address
     if (coordinates !== undefined) mapsCoordinates.value = coordinates
+    syncSettingsToServer()
   }
 
   function updateUserPin(newPin) {
     userPin.value = String(newPin).trim()
+    syncSettingsToServer()
   }
 
   // Aksi Branding
   function saveBranding({ name, subtitle }) {
     if (name !== undefined) appName.value = name
     if (subtitle !== undefined) appSubtitle.value = subtitle
+    syncSettingsToServer()
   }
 
   // Aksi Manajemen Staf (RBAC)
@@ -250,16 +254,50 @@ export const useSettingsStore = defineStore('settings', () => {
   // Aksi Kustomisasi Struk Kasir
   function saveReceiptSettings(settings) {
     receiptSettings.value = { ...receiptSettings.value, ...settings }
+    syncSettingsToServer()
   }
 
   // Aksi Finansial & Pajak
   function saveFinancialSettings(settings) {
     financialSettings.value = { ...financialSettings.value, ...settings }
+    syncSettingsToServer()
   }
 
   // Aksi WhatsApp Gateway Settings
   function saveWhatsappSettings(settings) {
     whatsappSettings.value = { ...whatsappSettings.value, ...settings }
+    syncSettingsToServer()
+  }
+
+  function syncSettingsToServer() {
+    const email = (userEmail.value || '').toLowerCase().trim()
+    if (!email) return
+    useSyncStore().enqueueAndSend(email, 'PUT', '/api/settings', {
+      appName: appName.value,
+      appSubtitle: appSubtitle.value,
+      appLogo: appLogo.value,
+      userAddress: userAddress.value,
+      mapsCoordinates: mapsCoordinates.value,
+      userPin: userPin.value,
+      receiptSettings: receiptSettings.value,
+      financialSettings: financialSettings.value,
+      whatsappSettings: whatsappSettings.value,
+      staffList: staffList.value
+    })
+  }
+
+  function applyServerSettings(s) {
+    if (!s) return
+    if (s.app_name) appName.value = s.app_name
+    if (s.app_subtitle) appSubtitle.value = s.app_subtitle
+    if (s.app_logo) appLogo.value = s.app_logo
+    if (s.user_address) userAddress.value = s.user_address
+    if (s.maps_coordinates) mapsCoordinates.value = s.maps_coordinates
+    if (s.user_pin) userPin.value = s.user_pin
+    if (s.receipt_settings) receiptSettings.value = s.receipt_settings
+    if (s.financial_settings) financialSettings.value = s.financial_settings
+    if (s.whatsapp_settings) whatsappSettings.value = s.whatsapp_settings
+    if (Array.isArray(s.staff_list) && s.staff_list.length > 0) staffList.value = s.staff_list
   }
 
   function syncUser(userObj) {
@@ -342,6 +380,8 @@ export const useSettingsStore = defineStore('settings', () => {
     saveReceiptSettings,
     saveFinancialSettings,
     saveWhatsappSettings,
-    resetToDefault
+    resetToDefault,
+    syncSettingsToServer,
+    applyServerSettings
   }
 })

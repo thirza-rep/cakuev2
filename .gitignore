@@ -6,6 +6,14 @@ node_modules/
 # Production Build Outputs
 dist/
 */dist/
+dist-ota/
+*/dist-ota/
+release/
+*/release/
+
+# Local Mockups (do not push to GitHub)
+mockups/
+*/mockups/
 
 # WhatsApp Baileys Auth Session & Credentials (PENTING: Jangan bocor)
 auth_info_baileys/

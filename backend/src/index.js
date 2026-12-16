@@ -2,9 +2,14 @@ import express from 'express'
 import cors from 'cors'
 import dotenv from 'dotenv'
 import crypto from 'crypto'
+import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { pool, testDbConnection } from './db.js'
+import { ensureSchema } from './schemaInit.js'
+import { createWorkspaceRouter } from './workspaceRoutes.js'
 
 dotenv.config()
 
@@ -14,7 +19,7 @@ const WA_GATEWAY_URL = process.env.WA_GATEWAY_URL || 'http://localhost:3333'
 const JWT_SECRET = process.env.JWT_SECRET || 'cakue_super_secret_jwt_key_2026_pos_ledger'
 
 app.use(cors())
-app.use(express.json())
+app.use(express.json({ limit: '5mb' }))
 
 // Middleware: Autentikasi JWT Wajib (Strict RBAC / User endpoints)
 export function authenticateToken(req, res, next) {
@@ -70,6 +75,20 @@ app.get('/api/health', async (req, res) => {
   })
 })
 
+// 1b. App Version & OTA Patch Manifest (Web, Electron Windows, Capacitor Android)
+app.get('/api/app/version', (req, res) => {
+  try {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url))
+    const manifestPath = path.resolve(__dirname, '../appVersion.json')
+    const raw = fs.readFileSync(manifestPath, 'utf8')
+    const data = JSON.parse(raw)
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate')
+    res.json({ success: true, ...data, checkedAt: new Date().toISOString() })
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Gagal membaca manifest versi: ' + err.message })
+  }
+})
+
 // 2. WhatsApp Gateway Proxy (Dilindungi dengan validasi nomor tujuan)
 app.post('/api/whatsapp/send-receipt', optionalAuth, async (req, res) => {
   const { phone, customerPhone } = req.body || {}
@@ -98,47 +117,78 @@ app.post('/api/whatsapp/send-receipt', optionalAuth, async (req, res) => {
   }
 })
 
-// 3. Endpoint Master Produk & Mutasi Stok
-app.get('/api/products', async (req, res) => {
+// 3. Endpoint Master Produk & Mutasi Stok (Multi-Tenant Real DB)
+app.get('/api/products', optionalAuth, async (req, res) => {
+  const ownerEmail = (req.headers['x-workspace-email'] && req.user?.role === 'superadmin')
+    ? String(req.headers['x-workspace-email']).toLowerCase().trim()
+    : (req.user?.email || req.query.email || '').toLowerCase().trim()
+
   try {
-    const result = await pool.query(`
-      SELECT p.*, 
-        COALESCE(SUM(il.change_qty), 0) as total_stock
-      FROM products p
-      LEFT JOIN inventory_ledger il ON p.id = il.product_id
-      GROUP BY p.id
-      ORDER BY p.name ASC
-    `)
+    const result = ownerEmail
+      ? await pool.query(`
+          SELECT p.*,
+            COALESCE(p.central_stock, 0) + COALESCE((
+              SELECT SUM(bs.qty) FROM branch_stocks bs WHERE bs.product_id = p.id
+            ), 0) AS total_stock
+          FROM products p
+          WHERE p.owner_email = $1
+          ORDER BY p.name ASC
+        `, [ownerEmail])
+      : await pool.query(`
+          SELECT p.*,
+            COALESCE(SUM(il.change_qty), 0) as total_stock
+          FROM products p
+          LEFT JOIN inventory_ledger il ON p.id = il.product_id
+          GROUP BY p.id
+          ORDER BY p.name ASC
+        `)
     res.json({ success: true, data: result.rows })
   } catch (err) {
     res.status(500).json({ success: false, error: err.message })
   }
 })
 
-// 4. Endpoint Jurnal Transaksi (Double-Entry)
-app.get('/api/transactions', async (req, res) => {
+// 4. Endpoint Jurnal Transaksi (Real DB Scoped per User)
+app.get('/api/transactions', optionalAuth, async (req, res) => {
+  const ownerEmail = (req.headers['x-workspace-email'] && req.user?.role === 'superadmin')
+    ? String(req.headers['x-workspace-email']).toLowerCase().trim()
+    : (req.user?.email || req.query.email || '').toLowerCase().trim()
+
   try {
-    const result = await pool.query(`
-      SELECT je.id, je.transaction_date as date, je.description as desc, je.reference_no,
-        jl.account_id, a.name as account_name, jl.debit, jl.credit
-      FROM journal_entries je
-      JOIN journal_lines jl ON je.id = jl.journal_id
-      JOIN accounts a ON jl.account_id = a.id
-      ORDER BY je.id DESC
-      LIMIT 100
-    `)
+    const result = ownerEmail
+      ? await pool.query(`
+          SELECT id, tx_id, transaction_date as date, tx_time, category, description as desc,
+            tx_type as type, amount, account_name as account, tag, verified, reference_no
+          FROM journal_entries
+          WHERE owner_email = $1
+          ORDER BY transaction_date DESC, id DESC
+          LIMIT 200
+        `, [ownerEmail])
+      : await pool.query(`
+          SELECT je.id, je.transaction_date as date, je.description as desc, je.reference_no,
+            jl.account_id, a.name as account_name, jl.debit, jl.credit
+          FROM journal_entries je
+          JOIN journal_lines jl ON je.id = jl.journal_id
+          JOIN accounts a ON jl.account_id = a.id
+          ORDER BY je.id DESC
+          LIMIT 100
+        `)
     res.json({ success: true, data: result.rows })
   } catch (err) {
     res.status(500).json({ success: false, error: err.message })
   }
 })
 
-// 5. AI Data Aggregator Endpoint (Deterministic aggregates passed to LLM)
-app.get('/api/ai/metrics-summary', (req, res) => {
-  const email = (req.query.email || '').toLowerCase().trim()
-  const isDemo = email === 'budi.santoso@cakue.id' || email === 'demo@cakue.id'
+// 5. AI Data Aggregator Endpoint (Real Deterministic PostgreSQL Aggregates)
+app.get('/api/ai/metrics-summary', optionalAuth, async (req, res) => {
+  const email = (
+    (req.headers['x-workspace-email'] && req.user?.role === 'superadmin' && req.headers['x-workspace-email']) ||
+    req.query.email ||
+    req.user?.email ||
+    ''
+  ).toLowerCase().trim()
 
-  if (!isDemo && email) {
+  if (!email) {
     return res.json({
       deterministicMetrics: {
         totalCashBalance: 0,
@@ -148,40 +198,106 @@ app.get('/api/ai/metrics-summary', (req, res) => {
         criticalStockBranches: [],
         grossProfitMargin: '0.0%'
       },
-      aiRecommendations: [
-        'Akun Master Admin baru aktif dengan status pembukuan bersih (Rp 0).',
-        'Seluruh 6 Cabang Wilayah Jogja & Hub Distribusi telah siap dioperasikan. Silakan tambahkan master produk di menu Inventaris atau mulai catat transaksi kas.'
-      ]
+      aiRecommendations: ['Silakan login untuk melihat agregasi finansial dan stok real dari PostgreSQL.']
     })
   }
 
-  res.json({
-    deterministicMetrics: {
-      totalCashBalance: 76170000,
-      monthlyIncome: 4630000,
-      monthlyExpense: 2780000,
-      surplus: 1850000,
-      criticalStockBranches: [
-        { branch: 'Cabang 3 - Kaliurang', product: 'Biji Kopi Arabika Gayo 1kg', remaining: 5, alertThreshold: 10 }
-      ],
-      grossProfitMargin: '38.4%'
-    },
-    aiRecommendations: [
-      'Segera konfirmasi penerimaan surat jalan di Cabang Jogja untuk mencegah kekosongan stok kopi.',
-      'Margin produk Cakue Crispy Original sangat sehat (40%), pertahankan volume penjualan di kasir POS.'
-    ]
-  })
+  try {
+    const [balRes, txAggRes, critRes, prodMarginRes] = await Promise.all([
+      pool.query('SELECT COALESCE(SUM(current_balance), 0)::numeric AS total_balance FROM accounts WHERE owner_email = $1', [email]),
+      pool.query(`
+        SELECT
+          COALESCE(SUM(CASE WHEN tx_type = 'income' THEN amount ELSE 0 END), 0)::numeric AS income,
+          COALESCE(SUM(CASE WHEN tx_type = 'expense' THEN amount ELSE 0 END), 0)::numeric AS expense
+        FROM journal_entries
+        WHERE owner_email = $1
+      `, [email]),
+      pool.query(`
+        SELECT b.name AS branch, p.name AS product, bs.qty AS remaining, p.min_alert_qty AS alert_threshold
+        FROM branch_stocks bs
+        JOIN products p ON p.id = bs.product_id
+        JOIN branches b ON b.id = bs.branch_id
+        WHERE bs.owner_email = $1 AND bs.qty <= p.min_alert_qty
+        ORDER BY bs.qty ASC
+        LIMIT 10
+      `, [email]),
+      pool.query(`
+        SELECT
+          COALESCE(AVG(CASE WHEN selling_price > 0 THEN ((selling_price - cost_price) / selling_price) * 100 ELSE 0 END), 0)::numeric(10,1) AS avg_margin
+        FROM products
+        WHERE owner_email = $1
+      `, [email])
+    ])
+
+    const totalCashBalance = Number(balRes.rows[0]?.total_balance || 0)
+    const monthlyIncome = Number(txAggRes.rows[0]?.income || 0)
+    const monthlyExpense = Number(txAggRes.rows[0]?.expense || 0)
+    const surplus = monthlyIncome - monthlyExpense
+    const criticalStockBranches = critRes.rows.map(r => ({
+      branch: r.branch,
+      product: r.product,
+      remaining: Number(r.remaining),
+      alertThreshold: Number(r.alert_threshold)
+    }))
+    const grossProfitMargin = `${Number(prodMarginRes.rows[0]?.avg_margin || 0).toFixed(1)}%`
+
+    const aiRecommendations = []
+    if (criticalStockBranches.length > 0) {
+      const top = criticalStockBranches[0]
+      aiRecommendations.push(`Stok kritis terdeteksi di ${top.branch}: ${top.product} tersisa ${top.remaining} unit (batas min ${top.alertThreshold}).`)
+    }
+    if (monthlyIncome === 0 && monthlyExpense === 0) {
+      aiRecommendations.push('Pembukuan PostgreSQL Anda bersih (Rp 0) dan siap mencatat transaksi POS, mutasi kas, serta stok cabang.')
+    } else if (surplus >= 0) {
+      aiRecommendations.push(`Arus kas positif dengan surplus Rp ${surplus.toLocaleString('id-ID')} dan rata-rata margin katalog ${grossProfitMargin}.`)
+    } else {
+      aiRecommendations.push(`Pengeluaran melebihi pemasukan sebesar Rp ${Math.abs(surplus).toLocaleString('id-ID')}. Evaluasi biaya operasional.`)
+    }
+
+    res.json({
+      deterministicMetrics: {
+        totalCashBalance,
+        monthlyIncome,
+        monthlyExpense,
+        surplus,
+        criticalStockBranches,
+        grossProfitMargin
+      },
+      aiRecommendations
+    })
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message })
+  }
 })
 
-// 6. Master Cabang & Multi-Outlet
-app.get('/api/branches', async (req, res) => {
+// 6. Master Cabang & Multi-Outlet (Scoped & Filtered)
+app.get('/api/branches', optionalAuth, async (req, res) => {
+  const ownerEmail = (req.headers['x-workspace-email'] && req.user?.role === 'superadmin')
+    ? String(req.headers['x-workspace-email']).toLowerCase().trim()
+    : (req.user?.email || '').toLowerCase().trim()
+
   try {
-    const result = await pool.query(`SELECT * FROM branches ORDER BY id ASC`)
+    const result = ownerEmail
+      ? await pool.query(`
+          SELECT * FROM branches
+          WHERE (owner_email IS NULL OR owner_email = $1)
+            AND id NOT IN ('br-1', 'br-2', 'br-3', 'wh-1')
+          ORDER BY id ASC
+        `, [ownerEmail])
+      : await pool.query(`
+          SELECT * FROM branches
+          WHERE owner_email IS NULL
+            AND id NOT IN ('br-1', 'br-2', 'br-3', 'wh-1')
+          ORDER BY id ASC
+        `)
     res.json({ success: true, data: result.rows })
   } catch (err) {
     res.status(500).json({ success: false, error: err.message })
   }
 })
+
+// 6b. Multi-Tenant Workspace ACID Sync Router
+app.use('/api', createWorkspaceRouter(authenticateToken))
 
 // 7. Endpoint Master Pengguna & Hak Akses (RBAC) - Dilindungi Autentikasi
 app.get('/api/users', authenticateToken, async (req, res) => {
@@ -752,4 +868,5 @@ app.put('/api/auth/update-profile', optionalAuth, async (req, res) => {
 app.listen(PORT, async () => {
   console.log(`[CAKUE SERVER] Berjalan di port ${PORT}`)
   await testDbConnection()
+  await ensureSchema().catch(err => console.error('[CAKUE DB] Gagal menjalankan migrasi schema:', err.message))
 })

@@ -1,7 +1,7 @@
 {
   "name": "cakue-app",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "CAKUE Business SaaS ERP and Personal Mobile Banking Platform",
   "author": "Codevits",
   "type": "module",
@@ -17,6 +17,8 @@
     "@capacitor/android": "^8.5.3",
     "@capacitor/cli": "^8.5.3",
     "@capacitor/core": "^8.5.3",
+    "@capgo/capacitor-updater": "^8.54.4",
+    "electron-updater": "^6.8.11",
     "lucide-vue-next": "^1.0.0",
     "pinia": "^4.0.3",
     "vue": "^3.5.42"
@@ -41,8 +43,15 @@
       "electron/**/*",
       "package.json"
     ],
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://cakue.codevits.site/updates/win"
+      }
+    ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "artifactName": "CAKUE-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,

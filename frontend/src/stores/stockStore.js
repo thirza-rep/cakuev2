@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
+import { useSyncStore } from './syncStore'
 
 // --- 1. DATA DUMMY / DEMO (Khusus untuk Akun Budi Santoso) ---
 export const DUMMY_PRODUCTS = [
@@ -189,8 +190,17 @@ export const useStockStore = defineStore('stock', () => {
     stockLedger.value = data.stockLedger
   }
 
+  function applyServerData(serverData) {
+    if (!serverData) return
+    if (Array.isArray(serverData.products)) products.value = serverData.products
+    if (serverData.branchStocks && typeof serverData.branchStocks === 'object') branchStocks.value = serverData.branchStocks
+    if (Array.isArray(serverData.stockTransfers)) stockTransfers.value = serverData.stockTransfers
+    if (Array.isArray(serverData.stockLedger)) stockLedger.value = serverData.stockLedger
+    if (Array.isArray(serverData.assets)) assets.value = serverData.assets
+  }
+
   // Kurangi stok di cabang saat POS transaksi (RBAC & Audit Trail Granular)
-  function deductBranchStock(branchId, productId, qty, customLocationName = '', actorRole = 'Kasir POS Toko') {
+  function deductBranchStock(branchId, productId, qty, customLocationName = '', actorRole = 'Kasir POS Toko', skipRemoteSync = false) {
     if (!branchStocks.value[branchId]) branchStocks.value[branchId] = {}
     if (branchStocks.value[branchId][productId] !== undefined) {
       branchStocks.value[branchId][productId] = Math.max(0, branchStocks.value[branchId][productId] - qty)
@@ -198,8 +208,8 @@ export const useStockStore = defineStore('stock', () => {
       const prod = products.value.find(p => p.id === productId)
       if (prod) {
         const resolvedLocationName = customLocationName || branchId
-        stockLedger.value.unshift({
-          id: `LED-${Date.now().toString().slice(-6)}`,
+        const entry = {
+          id: `LED-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5)}`,
           timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
           productId: prod.id,
           productName: prod.name,
@@ -211,7 +221,17 @@ export const useStockStore = defineStore('stock', () => {
           reason: 'Penjualan Kasir POS Ritel',
           actorRole,
           balanceAfter: branchStocks.value[branchId][productId]
-        })
+        }
+        stockLedger.value.unshift(entry)
+
+        if (!skipRemoteSync) {
+          useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/stock/adjust', {
+            productId: prod.id,
+            location: branchId,
+            balanceAfter: branchStocks.value[branchId][productId],
+            ledger: entry
+          })
+        }
       }
     }
   }
@@ -245,7 +265,7 @@ export const useStockStore = defineStore('stock', () => {
     }
 
     // Catat ke Buku Log Mutasi Stok
-    stockLedger.value.unshift({
+    const entry = {
       id: `LED-${Date.now().toString().slice(-6)}`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
       productId: prod.id,
@@ -258,6 +278,14 @@ export const useStockStore = defineStore('stock', () => {
       reason: reason || (type === 'in' ? 'Restock Barang Masuk' : 'Penyesuaian Fisik / Rusak'),
       actorRole,
       balanceAfter
+    }
+    stockLedger.value.unshift(entry)
+
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/stock/adjust', {
+      productId: prod.id,
+      location,
+      balanceAfter,
+      ledger: entry
     })
 
     return { success: true, balanceAfter, productName: prod.name }
@@ -265,7 +293,7 @@ export const useStockStore = defineStore('stock', () => {
 
   // Tambah Master Produk Baru
   function addProduct(item) {
-    const newId = `PRD-0${products.value.length + 1}`
+    const newId = `PRD-${Date.now().toString(36).toUpperCase()}`
     const newProd = {
       id: newId,
       sku: item.sku || `CKU-${Date.now().toString().slice(-4)}`,
@@ -283,6 +311,7 @@ export const useStockStore = defineStore('stock', () => {
       branchStocks.value[bId][newId] = 0
     })
 
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/stock/products', newProd)
     return newProd
   }
 
@@ -291,6 +320,7 @@ export const useStockStore = defineStore('stock', () => {
     const idx = products.value.findIndex(p => p.id === id)
     if (idx !== -1) {
       products.value[idx] = { ...products.value[idx], ...updatedData }
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'PUT', `/api/stock/products/${encodeURIComponent(id)}`, products.value[idx])
       return true
     }
     return false
@@ -307,6 +337,7 @@ export const useStockStore = defineStore('stock', () => {
           delete branchStocks.value[bId][id]
         }
       })
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'DELETE', `/api/stock/products/${encodeURIComponent(id)}`)
       return true
     }
     return false
@@ -314,13 +345,14 @@ export const useStockStore = defineStore('stock', () => {
 
   // Kirim stok dari Pusat ke Cabang (Status: IN_TRANSIT)
   function createTransfer(toBranchId, branchName, items, driver) {
+    const createdLedgers = []
     items.forEach(item => {
       const p = products.value.find(prod => prod.id === item.productId)
       if (p) {
         p.centralStock = Math.max(0, p.centralStock - item.qty)
         
-        stockLedger.value.unshift({
-          id: `LED-${Date.now().toString().slice(-6)}`,
+        const entry = {
+          id: `LED-${Date.now().toString().slice(-6)}-${item.productId}`,
           timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
           productId: p.id,
           productName: p.name,
@@ -332,11 +364,13 @@ export const useStockStore = defineStore('stock', () => {
           reason: `Penyaluran Surat Jalan ke ${branchName}`,
           actorRole: 'Staff Gudang & Logistik',
           balanceAfter: p.centralStock
-        })
+        }
+        stockLedger.value.unshift(entry)
+        createdLedgers.push(entry)
       }
     })
 
-    stockTransfers.value.unshift({
+    const newTransfer = {
       id: `SJ-${Date.now().toString().slice(-6)}`,
       date: new Date().toISOString().replace('T', ' ').slice(0, 16),
       from: 'Gudang Pusat Jogja (Hub Distribusi)',
@@ -345,6 +379,12 @@ export const useStockStore = defineStore('stock', () => {
       items: items.map(i => ({ productName: i.name, qty: i.qty, productId: i.productId })),
       driver: driver || 'Armada Logistik Pusat',
       status: 'IN_TRANSIT'
+    }
+    stockTransfers.value.unshift(newTransfer)
+
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/stock/transfers', {
+      transfer: newTransfer,
+      ledgerEntries: createdLedgers
     })
   }
 
@@ -355,13 +395,14 @@ export const useStockStore = defineStore('stock', () => {
       tf.status = 'RECEIVED'
       const bId = tf.targetBranchId || 'jogja-1'
       if (!branchStocks.value[bId]) branchStocks.value[bId] = {}
+      const createdLedgers = []
       tf.items.forEach(item => {
         if (item.productId) {
           branchStocks.value[bId][item.productId] = (branchStocks.value[bId][item.productId] || 0) + item.qty
 
           const p = products.value.find(prod => prod.id === item.productId)
-          stockLedger.value.unshift({
-            id: `LED-${Date.now().toString().slice(-6)}`,
+          const entry = {
+            id: `LED-${Date.now().toString().slice(-6)}-${item.productId}`,
             timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
             productId: item.productId,
             productName: item.productName,
@@ -373,8 +414,16 @@ export const useStockStore = defineStore('stock', () => {
             reason: `Penerimaan Barang Surat Jalan ${tf.id}`,
             actorRole: 'Manajer Cabang',
             balanceAfter: branchStocks.value[bId][item.productId]
-          })
+          }
+          stockLedger.value.unshift(entry)
+          createdLedgers.push(entry)
         }
+      })
+
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', `/api/stock/transfers/${encodeURIComponent(transferId)}/receive`, {
+        transfer: tf,
+        branchId: bId,
+        ledgerEntries: createdLedgers
       })
     }
   }
@@ -431,6 +480,7 @@ export const useStockStore = defineStore('stock', () => {
       notes: notes.trim()
     }
     assets.value.unshift(newAsset)
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/stock/assets', newAsset)
     return newAsset
   }
 
@@ -451,6 +501,7 @@ export const useStockStore = defineStore('stock', () => {
         usefulLifeYears: numYears,
         monthlyDepreciation: monthlyDepr
       }
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'PUT', `/api/stock/assets/${encodeURIComponent(id)}`, assets.value[idx])
       return true
     }
     return false
@@ -460,6 +511,7 @@ export const useStockStore = defineStore('stock', () => {
     const idx = assets.value.findIndex(a => a.id === id)
     if (idx !== -1) {
       assets.value.splice(idx, 1)
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'DELETE', `/api/stock/assets/${encodeURIComponent(id)}`)
       return true
     }
     return false
@@ -477,6 +529,8 @@ export const useStockStore = defineStore('stock', () => {
     const deprAmount = Math.min(ast.monthlyDepreciation, ast.currentValue - minVal)
     ast.currentValue -= deprAmount
     ast.accumulatedDepreciation = (ast.accumulatedDepreciation || 0) + deprAmount
+
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'PUT', `/api/stock/assets/${encodeURIComponent(id)}`, ast)
 
     return { 
       success: true, 
@@ -497,6 +551,7 @@ export const useStockStore = defineStore('stock', () => {
         ast.accumulatedDepreciation = (ast.accumulatedDepreciation || 0) + deprAmount
         totalDepreciated += deprAmount
         count++
+        useSyncStore().enqueueAndSend(getActiveEmail(), 'PUT', `/api/stock/assets/${encodeURIComponent(ast.id)}`, ast)
       }
     })
     return { count, totalDepreciated }
@@ -524,6 +579,7 @@ export const useStockStore = defineStore('stock', () => {
     deleteAsset,
     depreciateAsset,
     runBatchDepreciation,
-    syncUserData
+    syncUserData,
+    applyServerData
   }
 })

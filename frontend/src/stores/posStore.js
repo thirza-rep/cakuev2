@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useStockStore } from './stockStore'
 import { useFinanceStore } from './financeStore'
 import { useSettingsStore } from './settingsStore'
+import { useSyncStore } from './syncStore'
 
 // --- DATA DUMMY ORDER (Khusus Akun Demo Budi Santoso) ---
 export const DUMMY_ORDERS = [
@@ -97,6 +98,12 @@ export const usePosStore = defineStore('pos', () => {
     clearCart()
   }
 
+  function applyServerData(orders) {
+    if (Array.isArray(orders)) {
+      recentOrders.value = orders
+    }
+  }
+
   const subtotal = computed(() => {
     return cart.value.reduce((sum, item) => sum + (item.price * item.qty), 0)
   })
@@ -177,9 +184,9 @@ export const usePosStore = defineStore('pos', () => {
       status: 'PAID'
     }
 
-    // 1. Potong stok cabang secara deterministik & catat ledger
+    // 1. Potong stok cabang secara deterministik & catat ledger (sinkron ke server via 1 transaksi ACID POS)
     cart.value.forEach(item => {
-      stockStore.deductBranchStock(branchId, item.id, item.qty, branchName, cashierRole)
+      stockStore.deductBranchStock(branchId, item.id, item.qty, branchName, cashierRole, true)
     })
 
     // 2. Tambahkan ke pembukuan keuangan (income)
@@ -187,18 +194,27 @@ export const usePosStore = defineStore('pos', () => {
       ? (financeStore.cashAccounts[0]?.name || financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)')
       : (financeStore.bankAccounts[0]?.name || financeStore.ewalletAccounts[0]?.name || financeStore.accounts[0]?.name || 'Bank Operasional')
 
-    financeStore.addTransaction({
+    const createdTx = financeStore.addTransaction({
+      id: `TRX-${orderId}`,
       category: 'Penjualan / Omset',
       desc: `POS Order ${orderId} (${newOrder.customer}) - ${branchName}`,
       type: 'income',
       amount: grandTotal.value,
       account: targetAccount,
       tag: 'POS Sales',
-      updateBalance: true
+      updateBalance: true,
+      skipRemoteSync: true
     })
 
     recentOrders.value.unshift(newOrder)
     const completedOrder = JSON.parse(JSON.stringify(newOrder))
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/pos/checkout', {
+      order: { ...completedOrder, branchId },
+      branchId,
+      targetAccountName: targetAccount,
+      transaction: createdTx
+    })
+
     clearCart()
     return completedOrder
   }
@@ -222,6 +238,7 @@ export const usePosStore = defineStore('pos', () => {
     removeFromCart,
     clearCart,
     checkout,
-    syncUserData
+    syncUserData,
+    applyServerData
   }
 })

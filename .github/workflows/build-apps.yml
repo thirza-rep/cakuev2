@@ -13,10 +13,10 @@ permissions:
 
 jobs:
   # ==========================================
-  # 1. BUILD ANDROID APK (CAPACITOR + GRADLE)
+  # 1. BUILD ANDROID APK & OTA PATCH BUNDLE
   # ==========================================
   build-android:
-    name: Build Android APK (.apk)
+    name: Build Android APK & OTA Patch
     runs-on: ubuntu-latest
 
     steps:
@@ -40,10 +40,11 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Build Vue 3 Web Assets & Sync to Android
+      - name: Build Vue 3 Web Assets, OTA Bundle & Sync to Android
         working-directory: frontend
         run: |
           npm run build
+          node scripts/make-ota-zip.mjs
           ./node_modules/.bin/cap sync android
 
       - name: Build Android Debug APK
@@ -52,15 +53,29 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Rename Android APK with Version
+        working-directory: frontend
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/CAKUE-Android-v${VERSION}.apk"
+
       - name: Upload Android APK
         uses: actions/upload-artifact@v7
         with:
           name: CAKUE-Android-APK
-          path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          path: frontend/dist-apk/*.apk
+          if-no-files-found: error
+
+      - name: Upload OTA Patch Bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: CAKUE-OTA-Bundle
+          path: frontend/dist-ota/dist-ota.zip
           if-no-files-found: error
 
   # ==========================================
-  # 2. BUILD WINDOWS EXE (ELECTRON BUILDER)
+  # 2. BUILD WINDOWS EXE + AUTO-UPDATER METADATA
   # ==========================================
   build-windows:
     name: Build Windows Application (.exe)
@@ -85,15 +100,18 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Build Windows Executable (.exe)
+      - name: Build Windows Executable (.exe + latest.yml + blockmap)
         working-directory: frontend
         run: npx --yes electron-builder --win --x64 -p never
 
-      - name: Upload Windows Setup EXE
+      - name: Upload Windows Setup EXE & Updater Files
         uses: actions/upload-artifact@v7
         with:
           name: CAKUE-Windows-EXE
-          path: frontend/release/*.exe
+          path: |
+            frontend/release/*.exe
+            frontend/release/*.blockmap
+            frontend/release/latest.yml
           if-no-files-found: error
 
   # ==========================================
@@ -112,17 +130,38 @@ jobs:
           name: CAKUE-Android-APK
           path: artifacts/android
 
+      - name: Download OTA Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: CAKUE-OTA-Bundle
+          path: artifacts/ota
+
       - name: Download Windows Artifact
         uses: actions/download-artifact@v8
         with:
           name: CAKUE-Windows-EXE
           path: artifacts/windows
 
-      - name: Create Release and Upload Files
+      - name: Create Release in Source Repo
         uses: softprops/action-gh-release@v3
         with:
           files: |
             artifacts/android/*.apk
+            artifacts/ota/*.zip
+            artifacts/windows/*
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+
+      - name: Mirror Release to Public Branding Repo (cakue-app)
+        if: ${{ secrets.PUBLIC_RELEASE_TOKEN != '' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          repository: thirza-rep/cakue-app
+          token: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          files: |
+            artifacts/android/*.apk
+            artifacts/ota/*.zip
             artifacts/windows/*.exe
           draft: false
           prerelease: false

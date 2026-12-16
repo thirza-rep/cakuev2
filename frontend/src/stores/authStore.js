@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { api } from '../api/client.js'
+import { api, apiFetch } from '../api/client.js'
 import { useFinanceStore } from './financeStore'
 import { useStockStore } from './stockStore'
 import { usePosStore } from './posStore'
 import { useSettingsStore } from './settingsStore'
+import { useSyncStore } from './syncStore'
 
 // 1. DEFINISI ROLE & MATRIX HAK AKSES (RBAC) ENTERPRISE
 export const ROLES = {
@@ -537,6 +538,7 @@ export const useAuthStore = defineStore('auth', () => {
       createdAt: new Date().toISOString().split('T')[0]
     }
     branches.value.push(newBranch)
+    useSyncStore().enqueueAndSend(currentUser.value?.email, 'POST', '/api/branches', newBranch)
     return newBranch
   }
 
@@ -544,6 +546,7 @@ export const useAuthStore = defineStore('auth', () => {
     const b = branches.value.find(item => item.id === branchId)
     if (b) {
       b.status = b.status === 'open' ? 'closed' : 'open'
+      useSyncStore().enqueueAndSend(currentUser.value?.email, 'PUT', `/api/branches/${encodeURIComponent(branchId)}`, { status: b.status })
       return b.status
     }
     return null
@@ -553,6 +556,7 @@ export const useAuthStore = defineStore('auth', () => {
     const idx = branches.value.findIndex(item => item.id === branchId)
     if (idx !== -1) {
       branches.value[idx] = { ...branches.value[idx], ...updatedFields }
+      useSyncStore().enqueueAndSend(currentUser.value?.email, 'PUT', `/api/branches/${encodeURIComponent(branchId)}`, branches.value[idx])
       return true
     }
     return false
@@ -560,16 +564,17 @@ export const useAuthStore = defineStore('auth', () => {
 
   function deleteBranch(branchId) {
     // Larang menghapus Gudang Pusat
-    if (branchId === 'wh-1') {
+    if (branchId === 'wh-1' || branchId === 'jogja-wh') {
       return { success: false, message: 'Gudang Pusat tidak dapat dihapus!' }
     }
     const idx = branches.value.findIndex(item => item.id === branchId)
     if (idx !== -1) {
       const removed = branches.value.splice(idx, 1)[0]
-      // Jika cabang yang dihapus adalah cabang aktif saat ini, kembalikan ke Cabang Jakarta Selatan
+      useSyncStore().enqueueAndSend(currentUser.value?.email, 'DELETE', `/api/branches/${encodeURIComponent(branchId)}`)
+      // Jika cabang yang dihapus adalah cabang aktif saat ini, kembalikan ke Cabang 1 - Malioboro
       if (businessUser.value.currentBranch === removed.name) {
-        businessUser.value.currentBranch = 'Cabang Jakarta Selatan'
-        localStorage.setItem('cakue_current_branch', 'Cabang Jakarta Selatan')
+        businessUser.value.currentBranch = 'Cabang 1 - Malioboro'
+        localStorage.setItem('cakue_current_branch', 'Cabang 1 - Malioboro')
       }
       return { success: true, removed }
     }
@@ -647,6 +652,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (res.token) {
           localStorage.setItem('cakue_auth_token', res.token)
         }
+        currentUser.value = u
         isAuthenticated.value = true
         accountType.value = u.account_type || 'business'
         localStorage.setItem('cakue_is_authenticated', 'true')
@@ -1078,6 +1084,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (res.token) {
           localStorage.setItem('cakue_auth_token', res.token)
         }
+        currentUser.value = u
         isAuthenticated.value = true
         accountType.value = type
         localStorage.setItem('cakue_is_authenticated', 'true')
@@ -1114,6 +1121,89 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function bootstrapFromServer(userObj = currentUser.value) {
+    const email = (userObj?.email || currentUser.value?.email || '').toLowerCase().trim()
+    const token = localStorage.getItem('cakue_auth_token')
+    if (!email || !token) return { success: false, offline: true }
+
+    const syncStore = useSyncStore()
+    const fStore = useFinanceStore()
+    const sStore = useStockStore()
+    const pStore = usePosStore()
+    const setStore = useSettingsStore()
+
+    syncStore.status = 'syncing'
+    try {
+      await syncStore.flushQueue(email)
+
+      const res = await apiFetch('/api/workspace/bootstrap', {
+        method: 'GET',
+        headers: { 'X-Workspace-Email': email }
+      })
+
+      if (!res.success || !res.data) {
+        syncStore.status = res.status ? 'error' : 'offline'
+        return res
+      }
+
+      const srv = res.data
+      const serverHasContent =
+        (srv.transactions?.length || 0) > 0 ||
+        (srv.products?.length || 0) > 0 ||
+        (srv.posOrders?.length || 0) > 0 ||
+        (srv.assets?.length || 0) > 0
+
+      const localHasContent =
+        fStore.transactions.length > 0 ||
+        sStore.products.length > 0 ||
+        pStore.recentOrders.length > 0 ||
+        sStore.assets.length > 0
+
+      // Jika DB server baru kosong/fresh sementara perangkat sudah punya data lokal, migrasi otomatis ke PostgreSQL
+      if (!serverHasContent && localHasContent) {
+        const importRes = await apiFetch('/api/workspace/import-local', {
+          method: 'POST',
+          headers: { 'X-Workspace-Email': email },
+          body: JSON.stringify({
+            accounts: fStore.accounts,
+            transactions: fStore.transactions,
+            debts: fStore.debts,
+            products: sStore.products,
+            branchStocks: sStore.branchStocks,
+            stockTransfers: sStore.stockTransfers,
+            stockLedger: sStore.stockLedger,
+            assets: sStore.assets,
+            posOrders: pStore.recentOrders
+          })
+        })
+        if (importRes.success && importRes.data) {
+          fStore.applyServerData(importRes.data)
+          sStore.applyServerData(importRes.data)
+          pStore.applyServerData(importRes.data.posOrders)
+        }
+      } else {
+        fStore.applyServerData(srv)
+        sStore.applyServerData(srv)
+        pStore.applyServerData(srv.posOrders)
+        if (Array.isArray(srv.branches) && srv.branches.length > 0) {
+          branches.value = srv.branches
+        }
+        if (srv.settings) {
+          setStore.applyServerSettings(srv.settings)
+        }
+      }
+
+      syncStore.status = 'synced'
+      syncStore.lastSyncedAt = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      syncStore.refreshPendingCount(email)
+      return { success: true }
+    } catch (e) {
+      syncStore.status = 'offline'
+      syncStore.lastError = e.message
+      return { success: false, message: e.message }
+    }
+  }
+
   function syncAllStores(userObj) {
     try {
       const fStore = useFinanceStore()
@@ -1124,6 +1214,9 @@ export const useAuthStore = defineStore('auth', () => {
       sStore.syncUserData(userObj)
       pStore.syncUserData(userObj)
       setStore.syncUser(userObj)
+      if (userObj?.email && localStorage.getItem('cakue_auth_token')) {
+        bootstrapFromServer(userObj)
+      }
     } catch (e) {
       console.warn('[AUTH] Could not sync stores:', e)
     }
@@ -1313,6 +1406,7 @@ export const useAuthStore = defineStore('auth', () => {
     register,
     logout,
     loadBranchesFromServer,
+    bootstrapFromServer,
     upgradeToBusiness,
     formatAccountNumber
   }

@@ -42,12 +42,17 @@
       <OnboardingModal />
       <AiCopilotDrawer :is-open="isAiDrawerOpen" @close="isAiDrawerOpen = false" />
     </template>
+
+    <!-- In-App Auto-Updater Notification & Shortcut Engine -->
+    <UpdateManager />
   </div>
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from './stores/authStore'
+import { useSyncStore } from './stores/syncStore'
+import { useUpdateStore } from './stores/updateStore'
 import OnboardingView from './components/onboarding/OnboardingView.vue'
 import LoginView from './components/auth/LoginView.vue'
 import RegisterView from './components/auth/RegisterView.vue'
@@ -55,10 +60,54 @@ import OnboardingModal from './components/onboarding/OnboardingModal.vue'
 import PersonalPortal from './components/personal/PersonalPortal.vue'
 import BusinessPortal from './components/business/BusinessPortal.vue'
 import AiCopilotDrawer from './components/ai/AiCopilotDrawer.vue'
+import UpdateManager from './components/common/UpdateManager.vue'
 
 const authStore = useAuthStore()
+const syncStore = useSyncStore()
+const updateStore = useUpdateStore()
 const authView = ref('onboarding')
 const isAiDrawerOpen = ref(false)
+let updatePollTimer = null
+
+function handleOnline() {
+  if (authStore.isAuthenticated) {
+    authStore.bootstrapFromServer(authStore.currentUser)
+  }
+  updateStore.checkForUpdates({ silent: true })
+}
+
+function handleWindowFocus() {
+  updateStore.checkForUpdates({ silent: true })
+}
+
+function handleGlobalShortcut(e) {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'u' || e.key === 'U')) {
+    e.preventDefault()
+    updateStore.handleShortcutTrigger()
+  }
+}
+
+onMounted(() => {
+  if (authStore.isAuthenticated && localStorage.getItem('cakue_auth_token')) {
+    authStore.bootstrapFromServer(authStore.currentUser)
+  } else {
+    syncStore.checkConnectivity()
+  }
+  updateStore.initUpdater()
+  updatePollTimer = setInterval(() => {
+    updateStore.checkForUpdates({ silent: true })
+  }, 180000)
+  window.addEventListener('online', handleOnline)
+  window.addEventListener('focus', handleWindowFocus)
+  window.addEventListener('keydown', handleGlobalShortcut)
+})
+
+onUnmounted(() => {
+  if (updatePollTimer) clearInterval(updatePollTimer)
+  window.removeEventListener('online', handleOnline)
+  window.removeEventListener('focus', handleWindowFocus)
+  window.removeEventListener('keydown', handleGlobalShortcut)
+})
 
 // Jika user logout di mana pun, otomatis kembali ke Onboarding Utama
 watch(() => authStore.isAuthenticated, (newVal) => {

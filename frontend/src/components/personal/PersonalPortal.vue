@@ -183,19 +183,64 @@
         </button>
       </div>
 
-      <!-- Sidebar Bottom Info (Nasabah Status) -->
+      <!-- Sidebar Bottom Info (Sync Telemetry & Nasabah Status) -->
       <div class="p-3 border-t border-slate-200 bg-slate-50/70">
         <div v-if="!isSidebarCollapsed" class="px-2 py-1.5 space-y-1 text-xs">
-          <div class="flex items-center gap-1.5 text-emerald-800 font-bold text-[11px]">
-            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>Rekening Terverifikasi</span>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 font-bold text-[11px] truncate" :class="syncStore.status === 'offline' || syncStore.status === 'error' ? 'text-amber-700' : 'text-emerald-800'">
+              <span
+                class="w-2 h-2 rounded-full shrink-0"
+                :class="[
+                  syncStore.status === 'syncing' ? 'bg-sky-500 animate-ping' :
+                  syncStore.status === 'offline' || syncStore.status === 'error' ? 'bg-amber-500' :
+                  'bg-emerald-500 animate-pulse'
+                ]"
+              ></span>
+              <span class="truncate">{{ syncStore.statusLabel }}</span>
+            </div>
+            <button
+              @click="authStore.bootstrapFromServer(authStore.currentUser)"
+              type="button"
+              :disabled="syncStore.status === 'syncing'"
+              class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+              title="Sinkronkan ulang dengan PostgreSQL"
+            >
+              Sync
+            </button>
           </div>
-          <div class="text-[10px] text-slate-500 font-mono truncate">
-            {{ authStore.personalUser.accountNumber }}
+          <div class="text-[10px] text-slate-500 font-mono truncate flex items-center justify-between gap-1">
+            <span class="truncate">{{ authStore.personalUser.accountNumber }}</span>
+            <span v-if="syncStore.lastSyncedAt" class="text-[9px] text-slate-400 shrink-0">{{ syncStore.lastSyncedAt }}</span>
+          </div>
+          <div class="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/70">
+            <span class="text-[10px] font-mono text-slate-500">v{{ updateStore.currentVersion }}</span>
+            <button
+              @click="updateStore.handleShortcutTrigger()"
+              type="button"
+              :class="[
+                'text-[10px] font-bold px-2 py-0.5 rounded-md transition-colors cursor-pointer',
+                updateStore.hasUpdate
+                  ? 'bg-emerald-600 text-white animate-pulse'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300'
+              ]"
+              title="Shortcut: Ctrl/⌘+Shift+U"
+            >
+              {{ updateStore.hasUpdate ? 'Pasang Update!' : (updateStore.status === 'checking' ? 'Mengecek...' : 'Cek Update') }}
+            </button>
           </div>
         </div>
         <div v-else class="flex justify-center py-1">
-          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500" title="Akun Terverifikasi"></span>
+          <button
+            @click="authStore.bootstrapFromServer(authStore.currentUser)"
+            type="button"
+            class="w-6 h-6 flex items-center justify-center rounded-full hover:bg-slate-200/70 cursor-pointer"
+            :title="syncStore.statusLabel"
+          >
+            <span
+              class="w-2.5 h-2.5 rounded-full"
+              :class="syncStore.status === 'offline' || syncStore.status === 'error' ? 'bg-amber-500' : 'bg-emerald-500'"
+            ></span>
+          </button>
         </div>
       </div>
     </aside>
@@ -1903,6 +1948,8 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../../stores/authStore'
 import { useFinanceStore } from '../../stores/financeStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useSyncStore } from '../../stores/syncStore'
+import { useUpdateStore } from '../../stores/updateStore'
 import Icon from '../common/Icon.vue'
 import ProfileView from '../settings/ProfileView.vue'
 import AppSettingsView from '../settings/AppSettingsView.vue'
@@ -1916,6 +1963,8 @@ defineEmits(['toggle-ai'])
 const authStore = useAuthStore()
 const financeStore = useFinanceStore()
 const settingsStore = useSettingsStore()
+const syncStore = useSyncStore()
+const updateStore = useUpdateStore()
 
 const isBalanceHidden = ref(false)
 const isProfileMenuOpen = ref(false)

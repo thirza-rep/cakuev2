@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
+import { useSyncStore } from './syncStore'
 
 // --- 1. DATA DUMMY / DEMO KHUSUS UNTUK AKUN BUDI SANTOSO ---
 export const DUMMY_ACCOUNTS = [
@@ -152,6 +153,19 @@ export const useFinanceStore = defineStore('finance', () => {
     debts.value = data.debts
   }
 
+  function applyServerData(serverData) {
+    if (!serverData) return
+    if (Array.isArray(serverData.accounts) && serverData.accounts.length > 0) {
+      accounts.value = serverData.accounts
+    }
+    if (Array.isArray(serverData.transactions)) {
+      transactions.value = serverData.transactions
+    }
+    if (Array.isArray(serverData.debts)) {
+      debts.value = serverData.debts
+    }
+  }
+
   // Perhitungan Keuangan Presisi (Nol Halusinasi)
   const totalBalance = computed(() => {
     return accounts.value.reduce((sum, a) => sum + (Number(a.balance) || 0), 0)
@@ -197,7 +211,7 @@ export const useFinanceStore = defineStore('finance', () => {
   // ========================================================
   function addTransaction(tx) {
     const newTx = {
-      id: tx.id || `TRX-${Date.now().toString().slice(-4)}`,
+      id: tx.id || `TRX-${Date.now().toString().slice(-6)}`,
       date: tx.date || new Date().toISOString().slice(0, 10),
       category: tx.category || 'Umum',
       desc: tx.desc || 'Transaksi Baru',
@@ -217,6 +231,13 @@ export const useFinanceStore = defineStore('finance', () => {
         else acc.balance = Math.max(0, acc.balance - newTx.amount)
       }
     }
+
+    if (!tx.skipRemoteSync) {
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/finance/transactions', {
+        ...newTx,
+        updateBalance: Boolean(tx.updateBalance)
+      })
+    }
     return newTx
   }
 
@@ -227,6 +248,7 @@ export const useFinanceStore = defineStore('finance', () => {
       if (updated.amount !== undefined) {
         tx.amount = Number(updated.amount) || 0
       }
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'PUT', `/api/finance/transactions/${encodeURIComponent(id)}`, tx)
       return true
     }
     return false
@@ -240,6 +262,7 @@ export const useFinanceStore = defineStore('finance', () => {
       } else {
         tx[field] = value
       }
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'PUT', `/api/finance/transactions/${encodeURIComponent(id)}`, tx)
     }
   }
 
@@ -247,6 +270,7 @@ export const useFinanceStore = defineStore('finance', () => {
     const idx = transactions.value.findIndex(t => t.id === id)
     if (idx !== -1) {
       transactions.value.splice(idx, 1)
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'DELETE', `/api/finance/transactions/${encodeURIComponent(id)}`)
     }
   }
 
@@ -257,7 +281,7 @@ export const useFinanceStore = defineStore('finance', () => {
     const amt = Number(total) || 0
     const chosenAcc = accountName || accounts.value[0]?.name || 'Dompet Tunai (Kas Utama)'
     const newDebt = {
-      id: `DBT-${Date.now().toString().slice(-4)}`,
+      id: `DBT-${Date.now().toString().slice(-6)}`,
       contact: contact || 'Pihak Terkait',
       type: type || 'utang',
       total: amt,
@@ -270,13 +294,14 @@ export const useFinanceStore = defineStore('finance', () => {
     }
     debts.value.unshift(newDebt)
 
+    let createdTx = null
     if (syncToCash) {
       const acc = accounts.value.find(a => a.name === chosenAcc)
       if (acc) {
         if (type === 'utang') {
           acc.balance += amt
-          transactions.value.unshift({
-            id: `TRX-${Date.now().toString().slice(-4)}`,
+          createdTx = {
+            id: `TRX-${Date.now().toString().slice(-6)}`,
             date: new Date().toISOString().slice(0, 10),
             category: 'Pinjaman Masuk (Utang)',
             desc: `Penerimaan pinjaman dari ${contact}`,
@@ -285,11 +310,12 @@ export const useFinanceStore = defineStore('finance', () => {
             account: chosenAcc,
             tag: 'Hutang',
             verified: true
-          })
+          }
+          transactions.value.unshift(createdTx)
         } else {
           acc.balance = Math.max(0, acc.balance - amt)
-          transactions.value.unshift({
-            id: `TRX-${Date.now().toString().slice(-4)}`,
+          createdTx = {
+            id: `TRX-${Date.now().toString().slice(-6)}`,
             date: new Date().toISOString().slice(0, 10),
             category: 'Pemberian Pinjaman (Piutang)',
             desc: `Talangan dana kepada ${contact}`,
@@ -298,10 +324,17 @@ export const useFinanceStore = defineStore('finance', () => {
             account: chosenAcc,
             tag: 'Piutang',
             verified: true
-          })
+          }
+          transactions.value.unshift(createdTx)
         }
       }
     }
+
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/finance/debts', {
+      debt: newDebt,
+      syncToCash: Boolean(syncToCash),
+      tx: createdTx
+    })
     return newDebt
   }
 
@@ -319,19 +352,20 @@ export const useFinanceStore = defineStore('finance', () => {
     
     if (!d.payments) d.payments = []
     d.payments.push({
-      id: `PAY-${Date.now().toString().slice(-4)}`,
+      id: `PAY-${Date.now().toString().slice(-6)}`,
       date: new Date().toISOString().slice(0, 10),
       amount: payAmt,
       account: chosenAcc,
       note: note || (d.type === 'utang' ? 'Pembayaran Cicilan Utang' : 'Penerimaan Cicilan Piutang')
     })
 
+    let createdTx = null
     const acc = accounts.value.find(a => a.name === chosenAcc)
     if (acc) {
       if (d.type === 'utang') {
         acc.balance = Math.max(0, acc.balance - payAmt)
-        transactions.value.unshift({
-          id: `TRX-${Date.now().toString().slice(-4)}`,
+        createdTx = {
+          id: `TRX-${Date.now().toString().slice(-6)}`,
           date: new Date().toISOString().slice(0, 10),
           category: 'Pelunasan Utang',
           desc: `Bayar utang ke ${d.contact}${note ? ` (${note})` : ''}`,
@@ -340,11 +374,12 @@ export const useFinanceStore = defineStore('finance', () => {
           account: chosenAcc,
           tag: 'Pelunasan',
           verified: true
-        })
+        }
+        transactions.value.unshift(createdTx)
       } else {
         acc.balance += payAmt
-        transactions.value.unshift({
-          id: `TRX-${Date.now().toString().slice(-4)}`,
+        createdTx = {
+          id: `TRX-${Date.now().toString().slice(-6)}`,
           date: new Date().toISOString().slice(0, 10),
           category: 'Penerimaan Piutang',
           desc: `Terima pelunasan dari ${d.contact}${note ? ` (${note})` : ''}`,
@@ -353,9 +388,17 @@ export const useFinanceStore = defineStore('finance', () => {
           account: chosenAcc,
           tag: 'Pelunasan',
           verified: true
-        })
+        }
+        transactions.value.unshift(createdTx)
       }
     }
+
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', `/api/finance/debts/${encodeURIComponent(debtId)}/settle`, {
+      debt: d,
+      payAmount: payAmt,
+      paymentAccount: chosenAcc,
+      tx: createdTx
+    })
     return true
   }
 
@@ -363,6 +406,7 @@ export const useFinanceStore = defineStore('finance', () => {
     const idx = debts.value.findIndex(d => d.id === id)
     if (idx !== -1) {
       debts.value.splice(idx, 1)
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'DELETE', `/api/finance/debts/${encodeURIComponent(id)}`)
       return true
     }
     return false
@@ -373,13 +417,14 @@ export const useFinanceStore = defineStore('finance', () => {
   // ========================================================
   function addAccount({ name, balance = 0, type = 'cash', icon = 'Wallet' }) {
     const newAcc = {
-      id: `acc-${Date.now().toString().slice(-4)}`,
+      id: `acc-${Date.now().toString().slice(-6)}`,
       name: name.trim(),
       balance: Math.max(0, Number(balance) || 0),
       type,
       icon
     }
     accounts.value.push(newAcc)
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/finance/accounts', newAcc)
     return newAcc
   }
 
@@ -390,6 +435,7 @@ export const useFinanceStore = defineStore('finance', () => {
       if (updated.balance !== undefined) {
         acc.balance = Math.max(0, Number(updated.balance) || 0)
       }
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'PUT', `/api/finance/accounts/${encodeURIComponent(id)}`, acc)
       return true
     }
     return false
@@ -402,6 +448,7 @@ export const useFinanceStore = defineStore('finance', () => {
     const idx = accounts.value.findIndex(a => a.id === id)
     if (idx !== -1) {
       accounts.value.splice(idx, 1)
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'DELETE', `/api/finance/accounts/${encodeURIComponent(id)}`)
       return { success: true }
     }
     return { success: false, message: 'Rekening tidak ditemukan.' }
@@ -417,7 +464,7 @@ export const useFinanceStore = defineStore('finance', () => {
       acc.balance = Math.max(0, acc.balance - amt)
     }
     const newTx = {
-      id: `QRIS-${Date.now().toString().slice(-4)}`,
+      id: `QRIS-${Date.now().toString().slice(-6)}`,
       date: new Date().toISOString().slice(0, 10),
       category: 'Pembayaran QRIS',
       desc: `Bayar QRIS ke ${merchantName || 'Merchant'}`,
@@ -428,6 +475,7 @@ export const useFinanceStore = defineStore('finance', () => {
       verified: true
     }
     transactions.value.unshift(newTx)
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/finance/transactions', { ...newTx, updateBalance: true })
     return newTx
   }
 
@@ -438,7 +486,7 @@ export const useFinanceStore = defineStore('finance', () => {
       acc.balance += amt
     }
     const newTx = {
-      id: `QRIS-IN-${Date.now().toString().slice(-4)}`,
+      id: `QRIS-IN-${Date.now().toString().slice(-6)}`,
       date: new Date().toISOString().slice(0, 10),
       category: 'Penerimaan QRIS',
       desc: `Terima QRIS dari ${payerName || 'Pelanggan'}`,
@@ -449,6 +497,7 @@ export const useFinanceStore = defineStore('finance', () => {
       verified: true
     }
     transactions.value.unshift(newTx)
+    useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/finance/transactions', { ...newTx, updateBalance: true })
     return newTx
   }
 
@@ -459,8 +508,8 @@ export const useFinanceStore = defineStore('finance', () => {
     if (fromAcc && toAcc && fromAcc.balance >= amt) {
       fromAcc.balance -= amt
       toAcc.balance += amt
-      transactions.value.unshift({
-        id: `TRF-${Date.now().toString().slice(-4)}`,
+      const trfTx = {
+        id: `TRF-${Date.now().toString().slice(-6)}`,
         date: new Date().toISOString().slice(0, 10),
         category: 'Transfer Saldo',
         desc: `Pindah Dana ${fromAccount} ➔ ${toAccount}${note ? ` (${note})` : ''}`,
@@ -469,6 +518,14 @@ export const useFinanceStore = defineStore('finance', () => {
         account: fromAccount,
         tag: 'Internal Transfer',
         verified: true
+      }
+      transactions.value.unshift(trfTx)
+      useSyncStore().enqueueAndSend(getActiveEmail(), 'POST', '/api/finance/transfer', {
+        fromAccount,
+        toAccount,
+        amount: amt,
+        note,
+        tx: trfTx
       })
       return true
     }
@@ -504,6 +561,7 @@ export const useFinanceStore = defineStore('finance', () => {
     payQris,
     receiveQris,
     transferFunds,
-    syncUserData
+    syncUserData,
+    applyServerData
   }
 })
