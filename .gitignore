@@ -38,6 +38,7 @@ npm-debug.log*
 yarn-debug.log*
 # Binary Installers & Artifacts
 installers/
+updates/
 *.exe
 *.apk
 *.zip
