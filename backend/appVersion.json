@@ -6,7 +6,7 @@
   "releaseNotes": "v1.2.0: Multi-Tenant ACID PostgreSQL Sync, Antrean Offline Cerdas, dan Auto-Updater Patch Otomatis dalam Aplikasi (Web, Windows & Android).",
   "otaBundleUrl": "https://cakue.codevits.site/updates/dist-ota.zip",
   "windowsUpdateUrl": "https://cakue.codevits.site/updates/win",
-  "androidApkUrl": "https://github.com/thirza-rep/cakue-app/releases/latest/download/CAKUE-Android-v1.2.0.apk",
-  "windowsExeUrl": "https://github.com/thirza-rep/cakue-app/releases/latest/download/CAKUE-Setup-1.2.0.exe",
+  "androidApkUrl": "https://cakue.codevits.site/updates/win/CAKUE-Android-v1.2.0.apk",
+  "windowsExeUrl": "https://cakue.codevits.site/updates/win/CAKUE-Setup-1.2.0.exe",
   "publicReleaseUrl": "https://github.com/thirza-rep/cakue-app/releases/latest"
 }
