@@ -7,7 +7,7 @@ import { useAuthStore } from './authStore'
 const BankNotif = registerPlugin('BankNotif')
 
 export const SUPPORTED_PROVIDERS = [
-  'BCA', 'Mandiri', 'BRI', 'BNI', 'SeaBank', 'Bank Jago', 'GoPay', 'OVO', 'DANA', 'ShopeePay', 'QRIS'
+  'BCA', 'Blu BCA', 'Mandiri', 'BRI', 'BNI', 'BSI', 'SeaBank', 'Bank Jago', 'GoBiz', 'GrabMerchant', 'GoPay', 'OVO', 'DANA', 'ShopeePay', 'Flip', 'QRIS'
 ]
 
 export const useAutoCaptureStore = defineStore('autoCapture', () => {
@@ -31,7 +31,12 @@ export const useAutoCaptureStore = defineStore('autoCapture', () => {
     granted: false,
     enabled: localStorage.getItem('cakue_bank_notif_enabled') === 'true',
     pendingCount: 0,
-    androidSdk: 0
+    androidSdk: 0,
+    lastCapturedAt: 0,
+    lastPackage: '',
+    lastTitle: '',
+    lastPostStatus: '',
+    lastError: ''
   })
 
   function getWorkspaceHeaders() {
@@ -49,7 +54,12 @@ export const useAutoCaptureStore = defineStore('autoCapture', () => {
         granted: Boolean(res?.granted),
         enabled: Boolean(res?.enabled),
         pendingCount: Number(res?.pendingCount || 0),
-        androidSdk: Number(res?.androidSdk || 0)
+        androidSdk: Number(res?.androidSdk || 0),
+        lastCapturedAt: Number(res?.lastCapturedAt || 0),
+        lastPackage: res?.lastPackage || '',
+        lastTitle: res?.lastTitle || '',
+        lastPostStatus: res?.lastPostStatus || '',
+        lastError: res?.lastError || ''
       }
     } catch (e) {}
   }
@@ -96,6 +106,22 @@ export const useAutoCaptureStore = defineStore('autoCapture', () => {
   async function openAndroidAppInfo() {
     if (!Capacitor.isNativePlatform()) return
     await BankNotif.openAppInfoSettings()
+  }
+
+  async function triggerNativeTestNotification() {
+    if (!Capacitor.isNativePlatform()) {
+      return { success: false, message: 'Khusus aplikasi Android APK.' }
+    }
+    await syncNativeConfig(true)
+    const res = await BankNotif.triggerTestNotification({
+      amount: '75.000',
+      text: 'Pembayaran QRIS GoBiz diterima sebesar Rp 75.000 dari Pelanggan Uji HP'
+    })
+    if (res?.success) {
+      await new Promise(r => setTimeout(r, 1500))
+      await Promise.all([loadCaptures(), refreshNativeStatus()])
+    }
+    return res
   }
 
   async function loadCaptures() {
@@ -195,6 +221,7 @@ export const useAutoCaptureStore = defineStore('autoCapture', () => {
     initNativeListener,
     openAndroidNotifSettings,
     openAndroidAppInfo,
+    triggerNativeTestNotification,
     loadCaptures,
     saveSettings,
     ingestNotification,

@@ -11,6 +11,55 @@ import { pool, testDbConnection } from './db.js'
 import { ensureSchema } from './schemaInit.js'
 import { createWorkspaceRouter } from './workspaceRoutes.js'
 import { createAutoCaptureRouter } from './autoCaptureRoutes.js'
+import { createDbInspectorRouter } from './dbInspectorRoutes.js'
+import { CLEAN_DEFAULT_ACCOUNTS, DEMO_ACCOUNTS, isDemoEmail, mapAccountGroupToDbType } from './seedDefaults.js'
+
+const VALID_BUSINESS_ROLES = ['owner', 'cashier', 'manager', 'warehouse']
+
+function normalizeBusinessRole(rawRole) {
+  const lower = String(rawRole || 'owner').trim().toLowerCase()
+  if (lower === 'inventory') return 'warehouse'
+  return VALID_BUSINESS_ROLES.includes(lower) ? lower : 'owner'
+}
+
+async function seedUserStarterData(client, { cleanEmail, accType, companyName, branchName }) {
+  const demo = isDemoEmail(cleanEmail)
+  const accList = demo ? DEMO_ACCOUNTS : CLEAN_DEFAULT_ACCOUNTS
+
+  for (const acc of accList) {
+    const group = (acc.type || 'cash').toLowerCase()
+    const fullId = `${cleanEmail}::${acc.id}`
+    await client.query(`
+      INSERT INTO accounts (id, owner_email, client_id, name, type, account_group, icon, current_balance)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      ON CONFLICT (id) DO NOTHING
+    `, [fullId, cleanEmail, acc.id, acc.name, mapAccountGroupToDbType(group), group, acc.icon || 'Wallet', Number(acc.balance) || 0])
+  }
+
+  const webhookToken = crypto.randomBytes(16).toString('hex')
+  await client.query(`
+    INSERT INTO auto_capture_settings (owner_email, auto_post_enabled, min_confidence, provider_account_map, webhook_token)
+    VALUES ($1, FALSE, 0.70, '{}'::jsonb, $2)
+    ON CONFLICT (owner_email) DO NOTHING
+  `, [cleanEmail, webhookToken])
+
+  if (accType === 'business' && !demo) {
+    const newBranchId = `br-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`
+    const finalCompany = (companyName || 'Usaha Saya').trim()
+    const finalBranchName = (branchName || `Outlet Utama - ${finalCompany}`).trim().slice(0, 100)
+    await client.query(`
+      INSERT INTO branches (id, owner_email, code, name, type, city, address, status, manager_name, operating_hours)
+      VALUES ($1, $2, $3, $4, 'branch', 'Indonesia', 'Outlet Operasional Utama', 'open', 'Owner', '08:00 - 22:00 WIB')
+      ON CONFLICT (id) DO NOTHING
+    `, [newBranchId, cleanEmail, `OUT-${Date.now().toString().slice(-3)}`, finalBranchName])
+    return { branchId: newBranchId, branchName: finalBranchName }
+  }
+
+  return {
+    branchId: accType === 'personal' ? null : 'jogja-1',
+    branchName: accType === 'personal' ? null : 'Cabang 1 - Malioboro'
+  }
+}
 
 dotenv.config()
 
@@ -271,20 +320,22 @@ app.get('/api/ai/metrics-summary', optionalAuth, async (req, res) => {
   }
 })
 
-// 6. Master Cabang & Multi-Outlet (Scoped & Filtered)
+// 6. Master Cabang & Multi-Outlet (Scoped & Filtered per Tenant)
 app.get('/api/branches', optionalAuth, async (req, res) => {
   const ownerEmail = (req.headers['x-workspace-email'] && req.user?.role === 'superadmin')
     ? String(req.headers['x-workspace-email']).toLowerCase().trim()
     : (req.user?.email || '').toLowerCase().trim()
+  const showSharedDemo = !ownerEmail || isDemoEmail(ownerEmail) || req.user?.role === 'superadmin'
 
   try {
     const result = ownerEmail
       ? await pool.query(`
           SELECT * FROM branches
-          WHERE (owner_email IS NULL OR owner_email = $1)
-            AND id NOT IN ('br-1', 'br-2', 'br-3', 'wh-1')
+          WHERE owner_email = $1
+             OR ($2 = TRUE AND owner_email IS NULL AND id NOT IN ('br-1', 'br-2', 'br-3', 'wh-1'))
+             OR id = (SELECT branch_id FROM users WHERE LOWER(email) = $1 LIMIT 1)
           ORDER BY id ASC
-        `, [ownerEmail])
+        `, [ownerEmail, showSharedDemo])
       : await pool.query(`
           SELECT * FROM branches
           WHERE owner_email IS NULL
@@ -297,19 +348,31 @@ app.get('/api/branches', optionalAuth, async (req, res) => {
   }
 })
 
-// 6b. Multi-Tenant Workspace ACID Sync Router
+// 6b. Multi-Tenant Workspace ACID Sync Router, Auto-Capture & DB Inspector
 app.use('/api', createWorkspaceRouter(authenticateToken))
 app.use('/api', createAutoCaptureRouter(authenticateToken))
+app.use('/api', createDbInspectorRouter(authenticateToken))
 
-// 7. Endpoint Master Pengguna & Hak Akses (RBAC) - Dilindungi Autentikasi
+// 7. Endpoint Master Pengguna & Hak Akses (RBAC Terisolasi)
 app.get('/api/users', authenticateToken, async (req, res) => {
   try {
+    if (req.user?.role === 'superadmin') {
+      const result = await pool.query(`
+        SELECT u.id, u.username, u.email, u.name, u.phone, u.company_name, u.account_type, u.role, u.branch_id, b.name as branch_name, u.avatar_url, u.created_at, u.last_login
+        FROM users u
+        LEFT JOIN branches b ON u.branch_id = b.id
+        ORDER BY u.created_at ASC
+      `)
+      return res.json({ success: true, data: result.rows })
+    }
+
     const result = await pool.query(`
-      SELECT u.id, u.email, u.name, u.phone, u.account_type, u.role, u.branch_id, b.name as branch_name, u.avatar_url, u.created_at, u.last_login
+      SELECT u.id, u.username, u.email, u.name, u.phone, u.company_name, u.account_type, u.role, u.branch_id, b.name as branch_name, u.avatar_url, u.created_at, u.last_login
       FROM users u
       LEFT JOIN branches b ON u.branch_id = b.id
-      ORDER BY u.created_at ASC
-    `)
+      WHERE u.id = $1
+      LIMIT 1
+    `, [req.user.id])
     res.json({ success: true, data: result.rows })
   } catch (err) {
     res.status(500).json({ success: false, error: err.message })
@@ -397,58 +460,80 @@ app.post('/api/auth/login', async (req, res) => {
   }
 })
 
-// 9. Otentikasi Nyata: Register Akun Baru Manual (Bcrypt + JWT)
+// 9. Otentikasi Nyata: Register Akun Baru Manual (Bcrypt + JWT + Starter Workspace Seed)
 app.post('/api/auth/register', async (req, res) => {
-  const { email, name, username, password, phone, account_type, role, branch_id } = req.body
+  const { email, name, username, password, phone, account_type, role, branch_id, company_name, branch_name } = req.body || {}
   if (!email || !name) {
     return res.status(400).json({ success: false, message: 'Nama lengkap dan email wajib diisi!' })
   }
+  if (!password || password.length < 6 || !/^(?=.*[A-Za-z])(?=.*\d)/.test(password)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Kata sandi minimal 6 karakter dan wajib mengombinasikan huruf dan angka.'
+    })
+  }
 
   const cleanEmail = email.trim().toLowerCase()
-  const accType = account_type || 'business'
-  const validRoles = ['owner', 'cashier', 'manager', 'inventory']
+  const cleanName = name.trim()
+  const cleanUsername = username && username.trim() ? username.trim().toLowerCase() : null
+  const accType = account_type === 'personal' ? 'personal' : 'business'
   const userRole = cleanEmail === 'admin@cakue.id'
     ? 'superadmin'
-    : (accType === 'personal' ? 'personal' : (validRoles.includes(role) ? role : 'owner'))
+    : (accType === 'personal' ? 'personal' : normalizeBusinessRole(role))
+  const finalCompanyName = accType === 'business'
+    ? (company_name && company_name.trim() ? company_name.trim() : `Usaha ${cleanName}`)
+    : null
+
   const id = `usr-${Date.now().toString(36)}`
-  const passwordHash = password ? bcrypt.hashSync(password, 10) : null
+  const passwordHash = bcrypt.hashSync(password, 10)
+  const client = await pool.connect()
 
   try {
-    // Cek duplikasi email
-    const exist = await pool.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [email.trim()])
+    await client.query('BEGIN')
+
+    const exist = await client.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [cleanEmail])
     if (exist.rows.length > 0) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Alamat email ini sudah terdaftar. Silakan langsung login atau gunakan email lain.' 
+      await client.query('ROLLBACK')
+      return res.status(400).json({
+        success: false,
+        message: 'Alamat email ini sudah terdaftar. Silakan langsung login atau gunakan email lain.'
       })
     }
 
-    // Cek duplikasi username jika diisi
-    if (username && username.trim().length > 0) {
-      const uExist = await pool.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1)', [username.trim()])
+    if (cleanUsername) {
+      const uExist = await client.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1)', [cleanUsername])
       if (uExist.rows.length > 0) {
+        await client.query('ROLLBACK')
         return res.status(400).json({ success: false, message: 'Username sudah digunakan. Silakan pilih username lain!' })
       }
     }
 
-    // Validasi branch_id jika ada (Akun personal murni tidak terikat ke cabang toko)
-    let validBranchId = accType === 'personal' ? null : (branch_id || 'jogja-1')
+    const seeded = await seedUserStarterData(client, {
+      cleanEmail,
+      accType,
+      companyName: finalCompanyName,
+      branchName: branch_name
+    })
+
+    let validBranchId = accType === 'personal' ? null : (branch_id && branch_id !== 'jogja-1' ? branch_id : seeded.branchId)
     if (validBranchId) {
-      const branchCheck = await pool.query('SELECT id FROM branches WHERE id = $1', [validBranchId])
+      const branchCheck = await client.query('SELECT id FROM branches WHERE id = $1', [validBranchId])
       if (branchCheck.rows.length === 0) {
-        validBranchId = 'jogja-1'
+        validBranchId = seeded.branchId
       }
     }
 
-    const insertResult = await pool.query(`
-      INSERT INTO users (id, username, email, name, phone, password_hash, account_type, role, branch_id, is_profile_complete, phone_verified)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, TRUE)
-      RETURNING id, username, email, name, phone, phone_verified, is_profile_complete, account_type, role, branch_id, created_at
-    `, [id, username ? username.trim() : null, email.trim(), name.trim(), phone || null, passwordHash, accType, userRole, validBranchId])
+    const insertResult = await client.query(`
+      INSERT INTO users (id, username, email, name, phone, company_name, password_hash, account_type, role, branch_id, is_profile_complete, phone_verified, last_login)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE, TRUE, CURRENT_TIMESTAMP)
+      RETURNING id, username, email, name, phone, company_name, phone_verified, is_profile_complete, account_type, role, branch_id, created_at, last_login
+    `, [id, cleanUsername, cleanEmail, cleanName, phone || null, finalCompanyName, passwordHash, accType, userRole, validBranchId])
 
     const newUser = insertResult.rows[0]
+    newUser.branch_name = seeded.branchName
 
-    // Generate JWT Token
+    await client.query('COMMIT')
+
     const token = jwt.sign(
       {
         id: newUser.id,
@@ -464,12 +549,15 @@ app.post('/api/auth/register', async (req, res) => {
 
     res.json({
       success: true,
-      message: 'Akun berhasil didaftarkan ke database!',
+      message: 'Akun berhasil didaftarkan ke PostgreSQL!',
       token,
       user: newUser
     })
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message })
+    await client.query('ROLLBACK').catch(() => {})
+    res.status(500).json({ success: false, message: err.message, error: err.message })
+  } finally {
+    client.release()
   }
 })
 
@@ -604,14 +692,15 @@ app.post('/api/auth/google', async (req, res) => {
   }
 })
 
-// 11. Endpoint Register Akun Baru dari Google Sign-In (Dengan Username & Password)
+// 11. Endpoint Register Akun Baru dari Google Sign-In (Dengan Pilihan Pribadi/Usaha, Username & Password)
 app.post('/api/auth/register-google', async (req, res) => {
-  const { email, name, avatar_url, username, password, account_type = 'business', role = 'owner', branch_id = 'jogja-1' } = req.body
+  const { email, name, avatar_url, username, password, account_type = 'personal', role = 'owner', company_name, branch_name } = req.body || {}
 
   if (!email || !username || !password) {
     return res.status(400).json({ success: false, message: 'Email, username, dan kata sandi wajib diisi!' })
   }
 
+  const cleanEmail = email.trim().toLowerCase()
   const cleanUsername = username.trim().toLowerCase()
   if (cleanUsername.length < 3) {
     return res.status(400).json({ success: false, message: 'Username minimal 3 karakter!' })
@@ -620,47 +709,62 @@ app.post('/api/auth/register-google', async (req, res) => {
     return res.status(400).json({ success: false, message: 'Username hanya boleh berupa huruf, angka, dan underscore (_).' })
   }
 
-  // Validasi password minimal 6 karakter kombinasi huruf dan angka
   if (password.length < 6 || !/^(?=.*[A-Za-z])(?=.*\d)/.test(password)) {
-    return res.status(400).json({ 
-      success: false, 
-      message: 'Kata sandi minimal 6 karakter dan wajib mengombinasikan huruf dan angka.' 
+    return res.status(400).json({
+      success: false,
+      message: 'Kata sandi minimal 6 karakter dan wajib mengombinasikan huruf dan angka.'
     })
   }
 
+  const client = await pool.connect()
   try {
-    // Cek duplikasi email
-    const emailExist = await pool.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [email.trim().toLowerCase()])
+    await client.query('BEGIN')
+
+    const emailExist = await client.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [cleanEmail])
     if (emailExist.rows.length > 0) {
+      await client.query('ROLLBACK')
       return res.status(400).json({ success: false, message: 'Email ini sudah terdaftar sebelumnya. Silakan langsung login.' })
     }
 
-    // Cek duplikasi username
-    const usernameExist = await pool.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1)', [cleanUsername])
+    const usernameExist = await client.query('SELECT id FROM users WHERE LOWER(username) = LOWER($1)', [cleanUsername])
     if (usernameExist.rows.length > 0) {
+      await client.query('ROLLBACK')
       return res.status(400).json({ success: false, message: 'Username sudah digunakan oleh orang lain. Silakan pilih username lain.' })
     }
 
     const newUserId = `usr-g-${Date.now().toString(36)}`
-    const assignedType = account_type || 'business'
-    const validRoles = ['owner', 'cashier', 'manager', 'inventory']
-    const assignedRole = cleanEmail === 'admin@cakue.id' 
-      ? 'superadmin' 
-      : (assignedType === 'personal' ? 'personal' : (validRoles.includes(role) ? role : 'owner'))
-    const assignedBranch = assignedType === 'personal' ? null : (branch_id || 'jogja-1')
+    const assignedType = account_type === 'personal' ? 'personal' : 'business'
+    const assignedRole = cleanEmail === 'admin@cakue.id'
+      ? 'superadmin'
+      : (assignedType === 'personal' ? 'personal' : normalizeBusinessRole(role))
+    const displayName = (name || cleanUsername).trim()
+    const finalCompanyName = assignedType === 'business'
+      ? (company_name && company_name.trim() ? company_name.trim() : `Usaha ${displayName}`)
+      : null
+
+    const seeded = await seedUserStarterData(client, {
+      cleanEmail,
+      accType: assignedType,
+      companyName: finalCompanyName,
+      branchName: branch_name
+    })
+
+    const assignedBranch = assignedType === 'personal' ? null : seeded.branchId
     const passwordHash = bcrypt.hashSync(password, 10)
 
-    await pool.query(`
-      INSERT INTO users (id, username, email, name, phone, phone_verified, is_profile_complete, password_hash, account_type, role, branch_id, avatar_url, last_login)
-      VALUES ($1, $2, $3, $4, '', TRUE, TRUE, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
-    `, [newUserId, cleanUsername, email.trim().toLowerCase(), (name || cleanUsername).trim(), passwordHash, assignedType, assignedRole, assignedBranch, avatar_url || null])
+    await client.query(`
+      INSERT INTO users (id, username, email, name, phone, company_name, phone_verified, is_profile_complete, password_hash, account_type, role, branch_id, avatar_url, last_login)
+      VALUES ($1, $2, $3, $4, '', $5, TRUE, TRUE, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+    `, [newUserId, cleanUsername, cleanEmail, displayName, finalCompanyName, passwordHash, assignedType, assignedRole, assignedBranch, avatar_url || null])
 
-    const createdRes = await pool.query(`
-      SELECT u.*, b.name as branch_name 
-      FROM users u 
-      LEFT JOIN branches b ON u.branch_id = b.id 
+    const createdRes = await client.query(`
+      SELECT u.*, b.name as branch_name
+      FROM users u
+      LEFT JOIN branches b ON u.branch_id = b.id
       WHERE u.id = $1
     `, [newUserId])
+
+    await client.query('COMMIT')
 
     const user = createdRes.rows[0]
     delete user.password_hash
@@ -681,58 +785,66 @@ app.post('/api/auth/register-google', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Selamat datang di CAKUE, ${user.name}! Akun Anda berhasil dibuat.`,
+      message: `Selamat datang di CAKUE, ${user.name}! Akun ${assignedType === 'personal' ? 'Pribadi' : 'Usaha'} Anda berhasil dibuat.`,
       token,
       user
     })
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
     console.error('[REGISTER GOOGLE ERROR]:', err)
-    res.status(500).json({ success: false, error: err.message })
+    res.status(500).json({ success: false, message: err.message, error: err.message })
+  } finally {
+    client.release()
   }
 })
 
 // 12. Endpoint Upgrade Akun Pribadi ke Akun Usaha (ERP) Resmi (RBAC-Safe)
 app.post('/api/auth/upgrade-business', authenticateToken, async (req, res) => {
   const userId = req.user.id
-  const { companyName, branchName, city, address, phone } = req.body
+  const { companyName, branchName, city, address, phone } = req.body || {}
 
   if (!companyName || !companyName.trim()) {
     return res.status(400).json({ success: false, message: 'Nama usaha / bisnis wajib diisi!' })
   }
 
+  const client = await pool.connect()
   try {
-    const userCheck = await pool.query('SELECT * FROM users WHERE id = $1', [userId])
+    await client.query('BEGIN')
+    const userCheck = await client.query('SELECT * FROM users WHERE id = $1', [userId])
     if (userCheck.rows.length === 0) {
+      await client.query('ROLLBACK')
       return res.status(404).json({ success: false, message: 'Pengguna tidak ditemukan.' })
     }
 
+    const cleanEmail = (userCheck.rows[0].email || '').toLowerCase().trim()
+    const cleanCompany = companyName.trim()
     const branchId = `br-${Date.now().toString(36)}`
-    const finalBranchName = (branchName || `Cabang Utama - ${companyName}`).trim()
+    const finalBranchName = (branchName || `Outlet Utama - ${cleanCompany}`).trim()
     const finalAddress = (address || (city ? `Kawasan Bisnis, ${city}` : 'Pusat Operasional')).trim()
 
-    // 1. Daftarkan cabang baru untuk tenant usaha ini
-    await pool.query(`
-      INSERT INTO branches (id, name, type, address)
-      VALUES ($1, $2, 'branch', $3)
+    await client.query(`
+      INSERT INTO branches (id, owner_email, code, name, type, city, address, status, manager_name)
+      VALUES ($1, $2, $3, $4, 'branch', $5, $6, 'open', $7)
       ON CONFLICT (id) DO NOTHING
-    `, [branchId, finalBranchName, finalAddress])
+    `, [branchId, cleanEmail, `OUT-${Date.now().toString().slice(-3)}`, finalBranchName, city || 'Indonesia', finalAddress, userCheck.rows[0].name || 'Owner'])
 
-    // 2. Perbarui hak akses user menjadi Owner Usaha
-    const updateRes = await pool.query(`
-      UPDATE users 
+    const updateRes = await client.query(`
+      UPDATE users
       SET account_type = 'business',
-          role = 'owner',
-          branch_id = $1,
-          phone = COALESCE(NULLIF($2, ''), phone)
-      WHERE id = $3
-      RETURNING id, username, email, name, phone, phone_verified, is_profile_complete, account_type, role, branch_id, avatar_url, created_at, last_login
-    `, [branchId, phone || null, userId])
+          role = CASE WHEN role = 'superadmin' THEN 'superadmin' ELSE 'owner' END,
+          company_name = $1,
+          branch_id = $2,
+          phone = COALESCE(NULLIF($3, ''), phone)
+      WHERE id = $4
+      RETURNING id, username, email, name, phone, company_name, phone_verified, is_profile_complete, account_type, role, branch_id, avatar_url, created_at, last_login
+    `, [cleanCompany, branchId, phone || null, userId])
+
+    await client.query('COMMIT')
 
     const updatedUser = updateRes.rows[0]
     updatedUser.branch_name = finalBranchName
-    updatedUser.companyName = companyName.trim()
+    updatedUser.companyName = cleanCompany
 
-    // 3. Terbitkan token baru dengan claim business owner
     const token = jwt.sign(
       {
         id: updatedUser.id,
@@ -748,13 +860,16 @@ app.post('/api/auth/upgrade-business', authenticateToken, async (req, res) => {
 
     res.json({
       success: true,
-      message: `Selamat! Akun Anda berhasil di-upgrade ke Portal Usaha (${companyName}).`,
+      message: `Selamat! Akun Anda berhasil di-upgrade ke Portal Usaha (${cleanCompany}).`,
       token,
       user: updatedUser
     })
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
     console.error('[UPGRADE BUSINESS ERROR]:', err)
     res.status(500).json({ success: false, error: err.message })
+  } finally {
+    client.release()
   }
 })
 
@@ -807,7 +922,7 @@ app.post('/api/auth/verify-otp', optionalAuth, async (req, res) => {
 
 // 15. Endpoint Update Profil Lengkap (Nama & Foto Profil) - Dilindungi dari IDOR
 app.put('/api/auth/update-profile', optionalAuth, async (req, res) => {
-  let { user_id, name, avatar_url, username } = req.body
+  let { user_id, name, avatar_url, username, company_name } = req.body || {}
 
   // Proteksi IDOR: Jika ada token autentikasi, pastikan hanya bisa update akun sendiri (kecuali superadmin)
   if (req.user) {
@@ -834,6 +949,7 @@ app.put('/api/auth/update-profile', optionalAuth, async (req, res) => {
     const newName = (name || currentUser.name || '').trim()
     const newAvatar = (avatar_url || currentUser.avatar_url || '').trim()
     const newUsername = username ? username.trim().toLowerCase() : currentUser.username
+    const newCompanyName = company_name !== undefined ? (company_name ? company_name.trim() : null) : currentUser.company_name
 
     // Cek keunikan username jika diubah
     if (newUsername && newUsername !== currentUser.username) {
@@ -847,12 +963,13 @@ app.put('/api/auth/update-profile', optionalAuth, async (req, res) => {
       UPDATE users 
       SET name = $1, 
           avatar_url = $2, 
-          username = $3, 
+          username = $3,
+          company_name = $4,
           is_profile_complete = TRUE,
           phone_verified = TRUE
-      WHERE id = $4
-      RETURNING id, username, email, name, phone, phone_verified, is_profile_complete, account_type, role, branch_id, avatar_url, created_at, last_login
-    `, [newName, newAvatar, newUsername, user_id])
+      WHERE id = $5
+      RETURNING id, username, email, name, phone, company_name, phone_verified, is_profile_complete, account_type, role, branch_id, avatar_url, created_at, last_login
+    `, [newName, newAvatar, newUsername, newCompanyName, user_id])
 
     const updatedUser = updateRes.rows[0]
 

@@ -1,6 +1,8 @@
 import crypto from 'crypto'
 
 const PACKAGE_PROVIDER_MAP = [
+  { match: 'bcadigital', provider: 'Blu BCA' },
+  { match: 'digital.bca', provider: 'Blu BCA' },
   { match: 'com.bca', provider: 'BCA' },
   { match: 'mybca', provider: 'BCA' },
   { match: 'mandiri', provider: 'Mandiri' },
@@ -12,26 +14,58 @@ const PACKAGE_PROVIDER_MAP = [
   { match: 'seabank', provider: 'SeaBank' },
   { match: 'bankbk', provider: 'SeaBank' },
   { match: 'jago', provider: 'Bank Jago' },
+  { match: 'jenius', provider: 'Jenius' },
+  { match: 'btpn', provider: 'Jenius' },
+  { match: 'bsi', provider: 'BSI' },
+  { match: 'byond', provider: 'BSI' },
+  { match: 'cimb', provider: 'CIMB Niaga' },
+  { match: 'octo', provider: 'CIMB Niaga' },
+  { match: 'permata', provider: 'Permata' },
+  { match: 'danamon', provider: 'Danamon' },
+  { match: 'allo', provider: 'Allo Bank' },
+  { match: 'krom', provider: 'Krom Bank' },
+  { match: 'superbank', provider: 'Superbank' },
+  { match: 'neobank', provider: 'Neobank' },
+  { match: 'bankneo', provider: 'Neobank' },
+  { match: 'bnc', provider: 'Neobank' },
+  { match: 'gobiz', provider: 'GoBiz' },
+  { match: 'grab', provider: 'GrabMerchant' },
   { match: 'gopay', provider: 'GoPay' },
   { match: 'gojek', provider: 'GoPay' },
   { match: 'ovo', provider: 'OVO' },
+  { match: 'danabisnis', provider: 'DANA' },
   { match: 'dana', provider: 'DANA' },
   { match: 'shopee', provider: 'ShopeePay' },
-  { match: 'linkaja', provider: 'LinkAja' }
+  { match: 'linkaja', provider: 'LinkAja' },
+  { match: 'flip', provider: 'Flip' },
+  { match: 'midtrans', provider: 'QRIS' }
 ]
 
 const TEXT_PROVIDER_RULES = [
+  { regex: /\b(blu\s*by\s*bca|bca\s*digital|\bblu\b)\b/i, provider: 'Blu BCA' },
   { regex: /\b(mybca|m-bca|klikbca|bca)\b/i, provider: 'BCA' },
   { regex: /\b(livin|mandiri)\b/i, provider: 'Mandiri' },
   { regex: /\b(brimo|bri)\b/i, provider: 'BRI' },
   { regex: /\b(wondr|bni)\b/i, provider: 'BNI' },
   { regex: /\bseabank\b/i, provider: 'SeaBank' },
   { regex: /\bjago\b/i, provider: 'Bank Jago' },
+  { regex: /\b(jenius|btpn)\b/i, provider: 'Jenius' },
+  { regex: /\b(bsi|byond)\b/i, provider: 'BSI' },
+  { regex: /\b(cimb|octo)\b/i, provider: 'CIMB Niaga' },
+  { regex: /\bpermata\b/i, provider: 'Permata' },
+  { regex: /\bdanamon\b/i, provider: 'Danamon' },
+  { regex: /\ballo\s*bank\b/i, provider: 'Allo Bank' },
+  { regex: /\bkrom\b/i, provider: 'Krom Bank' },
+  { regex: /\bsuperbank\b/i, provider: 'Superbank' },
+  { regex: /\b(neobank|bank\s*neo|bnc)\b/i, provider: 'Neobank' },
+  { regex: /\bgobiz\b/i, provider: 'GoBiz' },
+  { regex: /\b(grabmerchant|grab\s*merchant|ovo\s*merchant)\b/i, provider: 'GrabMerchant' },
   { regex: /\bgopay\b/i, provider: 'GoPay' },
   { regex: /\bovo\b/i, provider: 'OVO' },
   { regex: /\bdana\b/i, provider: 'DANA' },
   { regex: /\bshopeepay\b/i, provider: 'ShopeePay' },
   { regex: /\blinkaja\b/i, provider: 'LinkAja' },
+  { regex: /\bflip\b/i, provider: 'Flip' },
   { regex: /\bqris\b/i, provider: 'QRIS' }
 ]
 
@@ -40,21 +74,21 @@ const BLOCKED_OTP_OR_PROMO = [
   /\bkode\s*(verifikasi|akses|keamanan|aktivasi|rahasi[a]?)\b/i,
   /\bjangan\s*(berikan|bagikan|sebarkan|kasih)\b/i,
   /\bverification\s*code\b/i,
-  /\b(cashback\s*hingga|diskon\s*(s\.?d|hingga)|promo\s*spesial|klaim\s*voucher|gratis\s*ongkir|menangkan\s*hadiah|cicilan\s*0%|penawaran\s*terbatas)\b/i
+  /\b(cashback\s*hingga|diskon\s*(s\.?d|hingga)|promo\s*spesial|klaim\s*voucher|gratis\s*ongkir|menangkan\s*hadiah|cicilan\s*0%|penawaran\s*terbatas|voucher\s*rp)\b/i
 ]
 
 const INCOME_PATTERNS = [
-  /\bcr\b/i,
-  /\b(dana\s*masuk|uang\s*masuk|transfer\s*masuk|mutasi\s*masuk|pembayaran\s*masuk|saldo\s*masuk|berhasil\s*masuk|masuk\s*ke\s*(rekening|saldo|ovo|gopay|dana|shopeepay))\b/i,
+  /\b(cr|kredit|mutasi\s*kredit|credit)\b/i,
+  /\b(dana\s*masuk|uang\s*masuk|transfer\s*masuk|mutasi\s*masuk|pembayaran\s*masuk|saldo\s*masuk|saldo\s*bertambah|berhasil\s*masuk|masuk\s*ke\s*(rekening|saldo|ovo|gopay|dana|shopeepay|blu|jago|seabank))\b/i,
   /\b(berhasil\s*menerima|kamu\s*menerima|anda\s*menerima|telah\s*menerima|menerima\s*(dana|uang|transfer|pembayaran|saldo|rp))\b/i,
-  /\b(qris\s*(masuk|diterima)|pembayaran\s*qris\s*diterima|top\s*up.*?(berhasil|masuk|sukses)|refund|pencairan\s*dana)\b/i
+  /\b(pembayaran\b.{0,40}\bditerima|qris\b.{0,30}\b(masuk|diterima)|pembayaran\s*dari\s*pelanggan|diterima\s*(sebesar|rp|idr|dari)|settlement\s*(qris|berhasil)|top\s*up.*?(berhasil|masuk|sukses)|refund)\b/i
 ]
 
 const EXPENSE_PATTERNS = [
-  /\bdb\b/i,
-  /\b(pembayaran\s*(qris|tagihan|va|virtual\s*account|berhasil|sukses|ke|di)|pembayaran\b.*?\b(berhasil|sukses))\b/i,
-  /\b(transaksi\s*(berhasil|sukses|qris)|berhasil\s*(bayar|membayar|kirim|transfer)|bayar\s*(ke|di|qris|tagihan|rp|idr))\b/i,
-  /\b(transfer\s*(ke|keluar|berhasil\s*ke)|kirim\s*uang|tarik\s*tunai|top\s*up\s*(ke|saldo)|pengeluaran|debit)\b/i
+  /\b(db|debet|mutasi\s*debet|debit)\b/i,
+  /\b(pembayaran\s*(?:qris|tagihan|va|virtual\s*account|merchant|ke|di)(?!.{0,40}\bditerima)(?!\s*dari\s+pelanggan)|pembayaran\b(?!.{0,40}\bditerima).*?\b(berhasil|sukses))\b/i,
+  /\b(transaksi\s*(berhasil|sukses|qris|kartu)(?!.{0,40}\bditerima)|berhasil\s*(bayar|membayar|kirim|transfer|beli)|bayar\s*(ke|di|qris|tagihan|merchant|rp|idr))\b/i,
+  /\b(transfer\s*(ke|keluar|berhasil\s*ke)|kirim\s*(uang|dana)|tarik\s*tunai|penarikan\s*dana|pencairan\s*ke\s*rekening|top\s*up\s*(ke|saldo)|pengeluaran)\b/i
 ]
 
 export function normalizeIndonesianAmount(rawStr) {

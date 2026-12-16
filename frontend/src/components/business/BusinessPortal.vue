@@ -566,16 +566,17 @@
                   <span>AI R&D Business Advisor</span>
                 </button>
 
-                <div class="border-t border-slate-100 my-1"></div>
+                <div v-if="authStore.isSuperAdmin" class="border-t border-slate-100 my-1"></div>
 
-                <!-- Menu 3: Beralih ke Portal Nasabah Pribadi -->
+                <!-- Menu 3: Beralih ke Portal Nasabah Pribadi (Hanya Simulasi Superadmin) -->
                 <button 
+                  v-if="authStore.isSuperAdmin"
                   @click="authStore.setAppMode('personal'); isProfileMenuOpen = false"
                   type="button"
                   class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer font-bold text-left"
                 >
                   <Icon name="wallet" custom-class="w-4 h-4 text-emerald-600" />
-                  <span>Beralih ke Portal Nasabah Pribadi</span>
+                  <span>Simulasi Portal Pribadi</span>
                 </button>
 
                 <!-- Menu 4: Tentang Aplikasi & Panduan -->
@@ -663,6 +664,7 @@
             </div>
           </div>
           <button 
+            v-if="authStore.isSuperAdmin"
             @click="isProfileMenuOpen = true" 
             type="button" 
             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-blue-300 hover:bg-blue-100/50 text-blue-900 font-bold text-xs transition-colors shrink-0 cursor-pointer self-start sm:self-auto"
@@ -1151,7 +1153,15 @@
                 <h2 class="text-lg sm:text-xl font-bold text-slate-900">Buku Jurnal Transaksi Kas Usaha</h2>
                 <p class="text-xs sm:text-sm text-slate-500">Pencatatan kas masuk dan keluar operasional multi-cabang UMKM</p>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  @click="openCashEntryModal('expense')"
+                  type="button"
+                  class="px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+                >
+                  <Icon name="plus" custom-class="w-4 h-4 text-white" />
+                  <span>Catat Kas Masuk / Keluar</span>
+                </button>
                 <template v-if="authStore.canExportReports">
                   <button 
                     @click="exportAccountingCsv"
@@ -1183,6 +1193,19 @@
               </div>
             </div>
 
+            <!-- Rekening Saldo Kas Usaha Summary Strip -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div v-for="acc in financeStore.accounts" :key="acc.id" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[10px] font-bold uppercase text-slate-400 truncate">{{ acc.type }}</div>
+                  <div class="text-xs font-bold text-slate-800 truncate">{{ acc.name }}</div>
+                </div>
+                <div class="font-mono font-extrabold text-sm text-emerald-800 shrink-0 tabular-nums">
+                  Rp {{ formatNumber(acc.balance) }}
+                </div>
+              </div>
+            </div>
+
             <!-- Full Transaction Table -->
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse">
@@ -1191,7 +1214,7 @@
                     <th class="py-3 px-4">Tanggal</th>
                     <th class="py-3 px-4">Deskripsi / Keterangan</th>
                     <th class="py-3 px-4">Kategori Akuntansi</th>
-                    <th class="py-3 px-4">Cabang</th>
+                    <th class="py-3 px-4">Rekening / Akun</th>
                     <th class="py-3 px-4 text-right">Nominal</th>
                   </tr>
                 </thead>
@@ -1204,9 +1227,14 @@
                         {{ t.category }}
                       </span>
                     </td>
-                    <td class="py-3 px-4 text-slate-600 font-medium">Cabang Jakarta</td>
+                    <td class="py-3 px-4 text-slate-600 font-medium">{{ t.account || authStore.businessUser.currentBranch }}</td>
                     <td :class="['py-3 px-4 text-right font-extrabold font-mono text-sm sm:text-base tabular-nums whitespace-nowrap', t.type === 'income' ? 'text-emerald-700' : 'text-slate-900']">
                       {{ t.type === 'income' ? '+' : '-' }} Rp {{ formatNumber(t.amount) }}
+                    </td>
+                  </tr>
+                  <tr v-if="financeStore.transactions.length === 0">
+                    <td colspan="5" class="py-10 text-center text-xs text-slate-400">
+                      Belum ada transaksi kas pada jurnal usaha. Klik <strong>Catat Kas Masuk / Keluar</strong> atau selesaikan order di <strong>Kasir POS Toko</strong>.
                     </td>
                   </tr>
                 </tbody>
@@ -1262,6 +1290,11 @@
           <AutoRecapView />
         </div>
 
+        <!-- TAB 4c: LIVE POSTGRESQL INSPECTOR -->
+        <div v-else-if="activeTab === 'db-inspector'" class="space-y-6">
+          <DatabaseInspectorView />
+        </div>
+
         <!-- TAB 5: PROFIL PENGGUNA & KEAMANAN PIN RBAC -->
         <div v-else-if="activeTab === 'profile'" class="space-y-6">
           <ProfileView />
@@ -1285,6 +1318,103 @@
       :is-open="showAboutModal" 
       @close="showAboutModal = false" 
     />
+
+    <!-- MODAL INPUT KAS MASUK / KELUAR USAHA (SINKRON POSTGRESQL) -->
+    <div v-if="showCashEntryModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs">
+      <div @click="showCashEntryModal = false" class="absolute inset-0"></div>
+      <div class="relative w-full max-w-md bg-white border border-slate-200 rounded-3xl shadow-2xl p-6 space-y-4 z-10">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div>
+            <h3 class="text-base font-black text-slate-900">Catat Transaksi Kas Usaha</h3>
+            <p class="text-xs text-slate-500">Langsung memperbarui saldo rekening & jurnal di PostgreSQL</p>
+          </div>
+          <button @click="showCashEntryModal = false" type="button" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer">
+            <Icon name="close" custom-class="w-4 h-4" />
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+          <button
+            @click="cashEntryForm.type = 'expense'"
+            type="button"
+            :class="['py-2 rounded-lg transition-all cursor-pointer', cashEntryForm.type === 'expense' ? 'bg-white text-rose-700 shadow-2xs' : 'text-slate-600']"
+          >
+            Kas Keluar (Beban)
+          </button>
+          <button
+            @click="cashEntryForm.type = 'income'"
+            type="button"
+            :class="['py-2 rounded-lg transition-all cursor-pointer', cashEntryForm.type === 'income' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600']"
+          >
+            Kas Masuk (Pendapatan)
+          </button>
+        </div>
+
+        <form @submit.prevent="submitBusinessCashEntry" class="space-y-3 text-xs">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Nominal (Rp)</label>
+            <input
+              v-model.number="cashEntryForm.amount"
+              type="number"
+              min="1"
+              required
+              placeholder="Contoh: 150000"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-sm text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white"
+            />
+          </div>
+
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Keterangan Transaksi</label>
+            <input
+              v-model="cashEntryForm.desc"
+              type="text"
+              required
+              placeholder="Misal: Beli Galon Air & Listrik / Modal Awal"
+              class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white"
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Kategori</label>
+              <select v-model="cashEntryForm.category" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white">
+                <template v-if="cashEntryForm.type === 'income'">
+                  <option value="Penjualan / Omset">Penjualan / Omset</option>
+                  <option value="Suntikan Modal">Suntikan Modal</option>
+                  <option value="Lainnya">Pendapatan Lainnya</option>
+                </template>
+                <template v-else>
+                  <option value="Operasional">Operasional (Listrik/Wifi)</option>
+                  <option value="Bahan Baku">Bahan Baku & HPP</option>
+                  <option value="Gaji & Upah">Gaji & Upah Staf</option>
+                  <option value="Transportasi">Transportasi & Ongkir</option>
+                  <option value="Lainnya">Pengeluaran Lainnya</option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Rekening Kas/Bank</label>
+              <select v-model="cashEntryForm.account" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white">
+                <option v-for="acc in financeStore.accounts" :key="acc.id" :value="acc.name">
+                  {{ acc.name }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <button @click="showCashEntryModal = false" type="button" class="px-4 py-2 text-slate-500 hover:text-slate-800 font-bold cursor-pointer">Batal</button>
+            <button
+              type="submit"
+              :disabled="!cashEntryForm.amount || cashEntryForm.amount <= 0 || !cashEntryForm.desc.trim()"
+              class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white font-bold cursor-pointer"
+            >
+              Simpan ke Jurnal
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
 
     <!-- ============================================================== -->
     <!-- MODAL 1: AUDIT TRAIL DRILLDOWN RIWAYAT DATA FINANSIAL RIIL     -->
@@ -1446,7 +1576,7 @@
                           {{ t.category }}
                         </span>
                       </td>
-                      <td class="py-2.5 px-3.5 text-slate-600 font-medium">BCA Prioritas / Kasir</td>
+                      <td class="py-2.5 px-3.5 text-slate-600 font-medium">{{ t.account || 'Kas Bisnis' }}</td>
                       <td class="py-2.5 px-3.5 text-right font-extrabold text-emerald-700">
                         +Rp {{ formatNumber(t.amount) }}
                       </td>
@@ -1509,7 +1639,7 @@
                           {{ t.category }}
                         </span>
                       </td>
-                      <td class="py-2.5 px-3.5 text-slate-600 font-medium">BCA Prioritas / Kas Toko</td>
+                      <td class="py-2.5 px-3.5 text-slate-600 font-medium">{{ t.account || 'Kas Operasional' }}</td>
                       <td class="py-2.5 px-3.5 text-right font-extrabold text-rose-700">
                         -Rp {{ formatNumber(t.amount) }}
                       </td>
@@ -1769,20 +1899,19 @@
           <div class="border-b-2 border-slate-900 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div class="text-xl sm:text-2xl font-black tracking-tight text-slate-900 uppercase">
-                PT CAKUE NUSANTARA BERKAH
+                {{ authStore.businessUser.companyName || 'USAHA SAYA' }}
               </div>
               <div class="text-xs font-bold text-slate-600 mt-0.5">
                 DIVISI KEUANGAN & AUDIT AKUNTANSI EMKM TERINTEGRASI
               </div>
               <div class="text-[11px] text-slate-500 mt-1 leading-snug">
-                Kantor Pusat: Jl. Senopati Raya No. 42, Kebayoran Baru, Jakarta Selatan 12190<br />
-                NPWP Perusahaan: 94.882.102.4-013.000 • Izin Usaha Kemenkumham: AHU-0038912.AH.01.2026
+                Cabang Utama: {{ authStore.businessUser.currentBranch }}
               </div>
             </div>
 
             <div class="text-left sm:text-right text-xs space-y-1 sm:shrink-0">
-              <div class="font-mono text-[11px] font-bold text-slate-700">NO: CK/AUDIT-EMKM/2026/Q1-0092</div>
-              <div class="text-slate-500">Tanggal Audit: <strong>15 Oktober 2026</strong></div>
+              <div class="font-mono text-[11px] font-bold text-slate-700">NO: CK/AUDIT-EMKM/{{ new Date().getFullYear() }}</div>
+              <div class="text-slate-500">Tanggal Audit: <strong>{{ new Date().toLocaleDateString('id-ID', { dateStyle: 'long' }) }}</strong></div>
               <div class="text-slate-500">Cabang: <strong>{{ authStore.businessUser.currentBranch }}</strong></div>
               <span class="inline-block px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-black uppercase">
                 TERVERIFIKASI PENUH (ZERO-ERROR)
@@ -1996,6 +2125,7 @@ import ProfileView from '../settings/ProfileView.vue'
 import AppSettingsView from '../settings/AppSettingsView.vue'
 import AboutModal from '../about/AboutModal.vue'
 import AutoRecapView from '../finance/AutoRecapView.vue'
+import DatabaseInspectorView from '../common/DatabaseInspectorView.vue'
 
 defineEmits(['toggle-ai'])
 
@@ -2090,6 +2220,7 @@ const mainNavigation = [
 
 const systemNavigation = [
   { id: 'owners', label: 'Manajemen Owner & Tenant', icon: 'shield', badge: 'Root' },
+  { id: 'db-inspector', label: 'Monitor PostgreSQL', icon: 'shield', badge: 'Live' },
   { id: 'profile', label: 'Profil & Keamanan', icon: 'user', badge: null },
   { id: 'settings', label: 'Pengaturan Aplikasi', icon: 'settings', badge: null }
 ]
@@ -2178,6 +2309,40 @@ const showPrintModal = ref(false)
 function openAuditModal(tabKey = 'income') {
   selectedAuditTab.value = tabKey
   showAuditModal.value = true
+}
+
+const showCashEntryModal = ref(false)
+const cashEntryForm = ref({
+  type: 'expense',
+  amount: null,
+  desc: '',
+  category: 'Operasional',
+  account: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)'
+})
+
+function openCashEntryModal(type = 'expense') {
+  cashEntryForm.value = {
+    type,
+    amount: null,
+    desc: '',
+    category: type === 'income' ? 'Penjualan / Omset' : 'Operasional',
+    account: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)'
+  }
+  showCashEntryModal.value = true
+}
+
+function submitBusinessCashEntry() {
+  if (!cashEntryForm.value.amount || cashEntryForm.value.amount <= 0 || !cashEntryForm.value.desc.trim()) return
+  financeStore.addTransaction({
+    type: cashEntryForm.value.type,
+    amount: Number(cashEntryForm.value.amount),
+    desc: cashEntryForm.value.desc.trim(),
+    category: cashEntryForm.value.category,
+    account: cashEntryForm.value.account,
+    tag: 'Manual Usaha',
+    updateBalance: true
+  })
+  showCashEntryModal.value = false
 }
 
 // Perhitungan Otomatis Kolom R&D (Riset & Pengembangan)

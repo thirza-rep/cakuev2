@@ -198,6 +198,7 @@ export function createWorkspaceRouter(authenticateToken) {
   }
 
   async function readFullWorkspace(client, ownerEmail) {
+    const showSharedDemo = isDemoEmail(ownerEmail) || ownerEmail === 'admin@cakue.id'
     const [accRes, txRes, debtRes, prodRes, bsRes, tfRes, ledRes, astRes, ordRes, brRes, setRes] = await Promise.all([
       client.query('SELECT client_id, id, name, account_group, icon, current_balance FROM accounts WHERE owner_email = $1 ORDER BY created_at ASC, id ASC', [ownerEmail]),
       client.query('SELECT id, tx_id, transaction_date, tx_time, category, description, tx_type, amount, account_name, tag, verified FROM journal_entries WHERE owner_email = $1 ORDER BY transaction_date DESC, id DESC LIMIT 500', [ownerEmail]),
@@ -208,7 +209,7 @@ export function createWorkspaceRouter(authenticateToken) {
       client.query('SELECT ledger_id, client_product_id, product_name, sku, branch_id, location_name, action_type, qty, notes, actor_role, balance_after, event_timestamp FROM inventory_ledger WHERE owner_email = $1 ORDER BY id DESC LIMIT 300', [ownerEmail]),
       client.query('SELECT client_id, name, category, branch, purchase_date, cost, useful_life_years, salvage_value, current_value, monthly_depreciation, accumulated_depreciation, notes FROM assets WHERE owner_email = $1 ORDER BY created_at DESC', [ownerEmail]),
       client.query('SELECT client_id, order_date, branch_id, branch_name, customer, phone, items, subtotal, discount, tax, total, payment_method, cash_given, change_due, cashier_name, status FROM pos_orders WHERE owner_email = $1 ORDER BY created_at DESC LIMIT 200', [ownerEmail]),
-      client.query("SELECT * FROM branches WHERE (owner_email IS NULL OR owner_email = $1) AND id NOT IN ('br-1','br-2','br-3','wh-1') ORDER BY id ASC", [ownerEmail]),
+      client.query("SELECT * FROM branches WHERE owner_email = $1 OR ($2 = TRUE AND owner_email IS NULL AND id NOT IN ('br-1','br-2','br-3','wh-1')) OR id = (SELECT branch_id FROM users WHERE LOWER(email) = $1 LIMIT 1) ORDER BY id ASC", [ownerEmail, showSharedDemo]),
       client.query('SELECT * FROM user_settings WHERE owner_email = $1', [ownerEmail])
     ])
 
@@ -984,12 +985,17 @@ export function createWorkspaceRouter(authenticateToken) {
     }
   })
 
-  // 8. BRANCHES CRUD
+  // 8. BRANCHES CRUD (Strictly Tenant-Isolated unless Superadmin)
   router.post('/branches', authenticateToken, async (req, res) => {
     const ownerEmail = resolveOwnerEmail(req)
+    const isSuperadmin = req.user?.role === 'superadmin'
     const b = req.body || {}
     if (!b.id || !b.name) return res.status(400).json({ success: false, message: 'ID dan nama cabang wajib diisi' })
     try {
+      const existing = await pool.query('SELECT owner_email FROM branches WHERE id = $1 LIMIT 1', [b.id])
+      if (existing.rows.length > 0 && existing.rows[0].owner_email !== ownerEmail && !isSuperadmin) {
+        return res.status(403).json({ success: false, message: 'Akses ditolak: Cabang ini bukan milik workspace Anda.' })
+      }
       await pool.query(`
         INSERT INTO branches (id, owner_email, code, name, type, city, address, phone, status, manager_name, operating_hours)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -1005,15 +1011,30 @@ export function createWorkspaceRouter(authenticateToken) {
   })
 
   router.put('/branches/:id', authenticateToken, async (req, res) => {
+    const ownerEmail = resolveOwnerEmail(req)
+    const isSuperadmin = req.user?.role === 'superadmin'
     const b = req.body || {}
     try {
-      await pool.query(`
-        UPDATE branches SET
-          name = COALESCE($2, name), code = COALESCE($3, code), city = COALESCE($4, city),
-          address = COALESCE($5, address), phone = COALESCE($6, phone), status = COALESCE($7, status),
-          manager_name = COALESCE($8, manager_name), operating_hours = COALESCE($9, operating_hours)
-        WHERE id = $1
-      `, [req.params.id, b.name ?? null, b.code ?? null, b.city ?? null, b.address ?? null, b.phone ?? null, b.status ?? null, b.managerName ?? null, b.operatingHours ?? null])
+      const upd = isSuperadmin
+        ? await pool.query(`
+            UPDATE branches SET
+              name = COALESCE($2, name), code = COALESCE($3, code), city = COALESCE($4, city),
+              address = COALESCE($5, address), phone = COALESCE($6, phone), status = COALESCE($7, status),
+              manager_name = COALESCE($8, manager_name), operating_hours = COALESCE($9, operating_hours)
+            WHERE id = $1
+            RETURNING id
+          `, [req.params.id, b.name ?? null, b.code ?? null, b.city ?? null, b.address ?? null, b.phone ?? null, b.status ?? null, b.managerName ?? null, b.operatingHours ?? null])
+        : await pool.query(`
+            UPDATE branches SET
+              name = COALESCE($3, name), code = COALESCE($4, code), city = COALESCE($5, city),
+              address = COALESCE($6, address), phone = COALESCE($7, phone), status = COALESCE($8, status),
+              manager_name = COALESCE($9, manager_name), operating_hours = COALESCE($10, operating_hours)
+            WHERE id = $1 AND owner_email = $2
+            RETURNING id
+          `, [req.params.id, ownerEmail, b.name ?? null, b.code ?? null, b.city ?? null, b.address ?? null, b.phone ?? null, b.status ?? null, b.managerName ?? null, b.operatingHours ?? null])
+      if (upd.rows.length === 0) {
+        return res.status(403).json({ success: false, message: 'Cabang tidak ditemukan atau bukan milik Anda.' })
+      }
       res.json({ success: true })
     } catch (err) {
       res.status(500).json({ success: false, error: err.message })
@@ -1022,8 +1043,14 @@ export function createWorkspaceRouter(authenticateToken) {
 
   router.delete('/branches/:id', authenticateToken, async (req, res) => {
     const ownerEmail = resolveOwnerEmail(req)
+    const isSuperadmin = req.user?.role === 'superadmin'
     try {
-      await pool.query('DELETE FROM branches WHERE id = $1 AND (owner_email = $2 OR owner_email IS NULL)', [req.params.id, ownerEmail])
+      const del = isSuperadmin
+        ? await pool.query('DELETE FROM branches WHERE id = $1 RETURNING id', [req.params.id])
+        : await pool.query('DELETE FROM branches WHERE id = $1 AND owner_email = $2 RETURNING id', [req.params.id, ownerEmail])
+      if (del.rows.length === 0) {
+        return res.status(403).json({ success: false, message: 'Tidak dapat menghapus cabang yang tidak dimiliki workspace Anda.' })
+      }
       res.json({ success: true })
     } catch (err) {
       res.status(500).json({ success: false, error: err.message })

@@ -632,7 +632,7 @@ const newStaff = reactive({
   email: '',
   phone: '',
   role: 'cashier',
-  branch: 'Cabang Jakarta Selatan',
+  branch: 'Outlet Utama',
   pin: '123456'
 })
 
@@ -765,7 +765,7 @@ function openAddStaffModal() {
   newStaff.role = 'cashier'
   newStaff.branch = (selectedBranchFilter.value && selectedBranchFilter.value !== 'all') 
     ? selectedBranchFilter.value 
-    : (authStore.businessUser.currentBranch || 'Cabang Jakarta Selatan')
+    : (authStore.businessUser.currentBranch || 'Outlet Utama')
   newStaff.pin = '123456'
   showAddStaffModal.value = true
 }

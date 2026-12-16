@@ -161,9 +161,9 @@
               <th class="py-3 px-4 text-right">HPP (Modal)</th>
               <th class="py-3 px-4 text-right">Harga Jual</th>
               <th class="py-3 px-4 text-center bg-emerald-50/70 text-emerald-950 font-extrabold">Stok Pusat</th>
-              <th class="py-3 px-4 text-center">Cab. Jakarta</th>
-              <th class="py-3 px-4 text-center">Cab. Bandung</th>
-              <th class="py-3 px-4 text-center">Cab. Surabaya</th>
+              <th v-for="b in salesBranches" :key="b.id" class="py-3 px-4 text-center whitespace-nowrap">
+                {{ b.name }}
+              </th>
               <th class="py-3 px-4 text-center">Status</th>
               <th class="py-3 px-4 text-center">Aksi Cepat</th>
             </tr>
@@ -196,24 +196,10 @@
                 {{ p.centralStock }} pcs
               </td>
 
-              <!-- Stok Cabang Jakarta -->
-              <td class="py-3.5 px-4 text-center font-bold">
-                <span :class="['px-2 py-0.5 rounded-md text-xs', getStock(p.id, 'br-1') <= 5 ? 'bg-rose-100 text-rose-800' : 'text-slate-800']">
-                  {{ getStock(p.id, 'br-1') }}
-                </span>
-              </td>
-
-              <!-- Stok Cabang Bandung -->
-              <td class="py-3.5 px-4 text-center font-bold">
-                <span :class="['px-2 py-0.5 rounded-md text-xs', getStock(p.id, 'br-2') <= 5 ? 'bg-rose-100 text-rose-800' : 'text-slate-800']">
-                  {{ getStock(p.id, 'br-2') }}
-                </span>
-              </td>
-
-              <!-- Stok Cabang Surabaya -->
-              <td class="py-3.5 px-4 text-center font-bold">
-                <span :class="['px-2 py-0.5 rounded-md text-xs', getStock(p.id, 'br-3') <= 5 ? 'bg-rose-100 text-rose-800' : 'text-slate-800']">
-                  {{ getStock(p.id, 'br-3') }}
+              <!-- Stok Cabang Dinamis sesuai Branch User -->
+              <td v-for="b in salesBranches" :key="b.id" class="py-3.5 px-4 text-center font-bold">
+                <span :class="['px-2 py-0.5 rounded-md text-xs', getStock(p.id, b.id) <= (p.minAlert || 5) ? 'bg-rose-100 text-rose-800' : 'text-slate-800']">
+                  {{ getStock(p.id, b.id) }}
                 </span>
               </td>
 
@@ -267,8 +253,8 @@
             </tr>
 
             <tr v-if="filteredProducts.length === 0">
-              <td colspan="9" class="py-8 text-center text-xs text-slate-400">
-                Tidak ada produk yang cocok dengan pencarian "{{ searchQuery }}".
+              <td :colspan="6 + salesBranches.length" class="py-8 text-center text-xs text-slate-400">
+                {{ stockStore.products.length === 0 ? 'Belum ada produk. Klik menu Inventaris -> Produk Baru untuk menambah katalog.' : `Tidak ada produk yang cocok dengan pencarian "${searchQuery}".` }}
               </td>
             </tr>
           </tbody>
@@ -736,7 +722,7 @@
 
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block font-bold text-slate-700 mb-1">Stok Awal Gudang Pusat</label>
+              <label class="block font-bold text-slate-700 mb-1">Stok Awal</label>
               <input 
                 v-model.number="newProductForm.centralStock" 
                 type="number" 
@@ -754,6 +740,11 @@
               />
             </div>
           </div>
+
+          <label v-if="salesBranches.length > 0" class="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 cursor-pointer">
+            <input v-model="newProductForm.assignToPrimaryBranch" type="checkbox" class="rounded text-emerald-600" />
+            <span>Stok awal siap jual langsung di <strong>{{ salesBranches[0]?.name }}</strong> (langsung tampil di Kasir POS)</span>
+          </label>
         </div>
 
         <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
@@ -923,16 +914,21 @@ function getTransferTotalQty(items) {
   return items.reduce((sum, it) => sum + (it.qty || 0), 0)
 }
 
+const salesBranches = computed(() => {
+  const outletList = authStore.branches.filter(b => b.type !== 'warehouse')
+  return outletList.length > 0 ? outletList : authStore.branches
+})
+
 // Adjustment Form State
 const adjustForm = ref({
   type: 'in', // 'in' or 'out'
-  productId: stockStore.products[0]?.id || 'PRD-01',
-  location: authStore.isWarehouse ? 'central' : 'central',
+  productId: stockStore.products[0]?.id || '',
+  location: salesBranches.value[0]?.id || 'central',
   qty: 10,
   reason: 'Restock Pembelian Supplier',
   syncFinance: false,
   cost: 0,
-  accountName: financeStore.accounts[0]?.name || 'BCA Prioritas'
+  accountName: financeStore.accounts[0]?.name || 'Bank Operasional'
 })
 
 // New Product Form State
@@ -943,14 +939,28 @@ const newProductForm = ref({
   hpp: 0,
   price: 0,
   centralStock: 0,
-  minAlert: 20
+  minAlert: 20,
+  assignToPrimaryBranch: true
 })
 
 // Transfer Form State
-const selectedBranch = ref('br-3')
-const selectedProduct = ref(stockStore.products[0])
+const selectedBranch = ref(salesBranches.value[0]?.id || '')
+const selectedProduct = ref(stockStore.products[0] || null)
 const transferQty = ref(20)
-const driverName = ref('Armada Logistik Truk 02')
+const driverName = ref('Kurir Outlet')
+
+watch(
+  () => authStore.branches,
+  () => {
+    if (!selectedBranch.value || !salesBranches.value.some(b => b.id === selectedBranch.value)) {
+      selectedBranch.value = salesBranches.value[0]?.id || ''
+    }
+    if (adjustForm.value.location !== 'central' && !salesBranches.value.some(b => b.id === adjustForm.value.location)) {
+      adjustForm.value.location = salesBranches.value[0]?.id || 'central'
+    }
+  },
+  { immediate: true, deep: true }
+)
 
 const filteredProducts = computed(() => {
   return stockStore.products.filter(p => {
@@ -966,7 +976,10 @@ function getStock(productId, branchId) {
 }
 
 function hasLowStock(productId) {
-  return ['br-1', 'br-2', 'br-3'].some(b => getStock(productId, b) <= 5)
+  const prod = stockStore.products.find(p => p.id === productId)
+  const minThreshold = Number(prod?.minAlert) || 5
+  if (salesBranches.value.length === 0) return (Number(prod?.centralStock) || 0) <= minThreshold
+  return salesBranches.value.some(b => getStock(productId, b.id) <= minThreshold)
 }
 
 function formatNumber(num) {
@@ -1011,7 +1024,9 @@ function handleSaveStockAdjustment() {
       type: 'expense',
       desc: `Pembelian Stok ${result.productName} (${adjustForm.value.qty} pcs)`,
       category: 'Belanja Bahan Baku',
-      account: adjustForm.value.accountName
+      account: adjustForm.value.accountName,
+      tag: 'HPP Stok',
+      updateBalance: true
     })
   }
 
@@ -1022,15 +1037,30 @@ function handleSaveStockAdjustment() {
 function handleSaveNewProduct() {
   if (!newProductForm.value.name) return
 
-  stockStore.addProduct({
+  const initialQty = Number(newProductForm.value.centralStock) || 0
+  const assignBranch = newProductForm.value.assignToPrimaryBranch && salesBranches.value.length > 0
+  const primaryBranch = salesBranches.value[0]
+
+  const created = stockStore.addProduct({
     name: newProductForm.value.name,
     sku: newProductForm.value.sku,
     category: newProductForm.value.category,
     hpp: newProductForm.value.hpp,
     price: newProductForm.value.price,
-    centralStock: newProductForm.value.centralStock,
+    centralStock: assignBranch ? 0 : initialQty,
     minAlert: newProductForm.value.minAlert
   })
+
+  if (assignBranch && initialQty > 0 && created?.id && primaryBranch?.id) {
+    stockStore.adjustStock({
+      productId: created.id,
+      location: primaryBranch.id,
+      type: 'in',
+      qty: initialQty,
+      reason: 'Stok Awal Produk Baru (Outlet)',
+      actorRole: authStore.currentRoleConfig.title
+    })
+  }
 
   // Reset form
   newProductForm.value = {
@@ -1040,7 +1070,8 @@ function handleSaveNewProduct() {
     hpp: 0,
     price: 0,
     centralStock: 0,
-    minAlert: 20
+    minAlert: 20,
+    assignToPrimaryBranch: true
   }
   showAddProductModal.value = false
 }

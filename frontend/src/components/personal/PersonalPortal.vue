@@ -155,6 +155,33 @@
                 Profil Saya
               </span>
             </button>
+
+            <button 
+              @click="activeTab = 'db-inspector'; isMobileSidebarOpen = false"
+              :class="[
+                'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer group relative',
+                activeTab === 'db-inspector' 
+                  ? 'bg-emerald-800 text-white shadow-xs' 
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100',
+                isSidebarCollapsed ? 'justify-center px-0' : ''
+              ]"
+              :title="isSidebarCollapsed ? 'Monitor PostgreSQL' : ''"
+            >
+              <Icon 
+                name="shield" 
+                custom-class="w-5 h-5 shrink-0" 
+                :class="activeTab === 'db-inspector' ? 'text-white' : 'text-slate-500 group-hover:text-emerald-700'" 
+              />
+              <span v-if="!isSidebarCollapsed" class="truncate flex-1 text-left">
+                Monitor PostgreSQL
+              </span>
+              <span 
+                v-if="isSidebarCollapsed" 
+                class="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg shadow-lg whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50"
+              >
+                Monitor PostgreSQL
+              </span>
+            </button>
           </nav>
         </div>
       </div>
@@ -311,7 +338,7 @@
                 </div>
                 <div class="flex items-center gap-1.5 mt-0.5">
                   <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span class="text-[11px] font-semibold text-slate-500">Nasabah Pribadi</span>
+                  <span class="text-[11px] font-semibold text-slate-500">{{ authStore.currentRoleConfig.title }}</span>
                 </div>
               </div>
 
@@ -346,7 +373,7 @@
                   <div class="text-[11px] text-slate-500 truncate">{{ authStore.user?.email || authStore.personalUser?.email || 'admin@cakue.id' }}</div>
                   <div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-mono text-[10px] font-bold">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                    <span>Sesi: Nasabah Pribadi</span>
+                    <span>Sesi: {{ authStore.currentRoleConfig.title }}</span>
                   </div>
                 </div>
 
@@ -1346,6 +1373,11 @@
           <AutoRecapView />
         </div>
 
+        <!-- TAB 5c: LIVE POSTGRESQL INSPECTOR -->
+        <div v-else-if="activeTab === 'db-inspector'" class="space-y-6">
+          <DatabaseInspectorView />
+        </div>
+
         <!-- TAB 6: PROFIL PENGGUNA & PIN KEAMANAN -->
         <div v-else-if="activeTab === 'profile'" class="space-y-6">
           <ProfileView />
@@ -1963,6 +1995,7 @@ import ExcelMutationReportModal from './ExcelMutationReportModal.vue'
 import AboutModal from '../about/AboutModal.vue'
 import UpgradeBusinessModal from './UpgradeBusinessModal.vue'
 import AutoRecapView from '../finance/AutoRecapView.vue'
+import DatabaseInspectorView from '../common/DatabaseInspectorView.vue'
 
 defineEmits(['toggle-ai'])
 
@@ -2189,6 +2222,7 @@ function handleNavClick(item) {
 const activeTabLabel = computed(() => {
   if (activeTab.value === 'profile') return 'Profil & Keamanan'
   if (activeTab.value === 'settings') return 'Pengaturan Aplikasi'
+  if (activeTab.value === 'db-inspector') return 'Monitor PostgreSQL Mini PC'
   const current = personalNavigation.find(t => t.id === activeTab.value)
   return current ? current.label : 'Dompet Pribadi'
 })
@@ -2206,7 +2240,7 @@ const modalType = ref('expense')
 const formAmount = ref('')
 const formDesc = ref('')
 const formCategory = ref('Makan & Minum')
-const formAccount = ref('BCA Prioritas')
+const formAccount = ref(financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)')
 
 const filteredList = computed(() => {
   if (filterType.value === 'income') return financeStore.transactions.filter(t => t.type === 'income')
@@ -2219,7 +2253,7 @@ function openTransactionModal(type) {
   formAmount.value = ''
   formDesc.value = ''
   formCategory.value = type === 'income' ? 'Gaji & Hasil Usaha' : 'Makan & Minum'
-  formAccount.value = financeStore.accounts[0]?.name || 'BCA Prioritas'
+  formAccount.value = financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)'
   showModal.value = true
 }
 
@@ -2404,7 +2438,7 @@ function openAddDebtModal(type = 'utang') {
     type: type,
     total: '',
     dueDate: new Date().toISOString().slice(0, 10),
-    accountName: financeStore.accounts[0]?.name || 'BCA Prioritas',
+    accountName: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)',
     note: '',
     syncToCash: true
   }

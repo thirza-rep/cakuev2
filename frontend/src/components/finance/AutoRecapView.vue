@@ -105,13 +105,28 @@
               >
                 Setelan Terbatas (Android 13+)
               </button>
+              <button
+                @click="runNativeOsTest"
+                :disabled="nativeTestRunning"
+                type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white cursor-pointer"
+              >
+                {{ nativeTestRunning ? 'Mengirim Notif OS...' : 'Tes Notif OS Asli HP' }}
+              </button>
+            </div>
+            <div v-if="nativeTestMsg" class="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-[11px] font-semibold text-sky-900">
+              {{ nativeTestMsg }}
+            </div>
+            <div v-if="store.nativeStatus.lastCapturedAt" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-0.5 text-slate-700 font-mono">
+              <div>Last Notif: <strong>{{ store.nativeStatus.lastPackage }}</strong> ({{ formatDateTime(store.nativeStatus.lastCapturedAt) }})</div>
+              <div>Post Server: <strong>{{ store.nativeStatus.lastPostStatus || '-' }}</strong> <span v-if="store.nativeStatus.lastError" class="text-rose-700">• {{ store.nativeStatus.lastError }}</span></div>
             </div>
             <p class="text-[11px] text-slate-500 leading-relaxed">
               Khusus Android 13–15+ untuk APK non-PlayStore: ketuk <strong>Setelan Terbatas</strong> → menu <strong>⋮ (pojok kanan atas)</strong> → <strong>Izinkan setelan terbatas</strong>, lalu nyalakan <strong>CAKUE Auto-Rekap Mutasi</strong> di Akses Notifikasi.
             </p>
           </div>
           <p v-else class="text-[11px] text-slate-500 leading-relaxed">
-            Listener latar belakang berjalan otomatis di aplikasi <strong>Android APK CAKUE v1.3.0</strong>. Dari browser/PC, gunakan <strong>Simulator Parser</strong> di samping untuk uji coba langsung ke database PostgreSQL.
+            Listener latar belakang berjalan otomatis di aplikasi <strong>Android APK CAKUE</strong> (termasuk BCA, Blu, Mandiri, BRI, BNI, BSI, GoBiz, GrabMerchant, GoPay, OVO, DANA, & SMS Bank). Dari browser/PC, gunakan <strong>Simulator Parser</strong> di samping untuk uji coba langsung ke database PostgreSQL.
           </p>
         </div>
 
@@ -309,10 +324,21 @@
               {{ cap.txType === 'income' ? '+' : (cap.txType === 'expense' ? '-' : '') }}Rp {{ formatNumber(cap.amount) }}
             </div>
 
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <select
+                v-if="cap.status === 'pending_review' && cap.amount > 0"
+                v-model="pendingAccountOverrides[cap.id]"
+                class="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 max-w-[160px]"
+                title="Pilih rekening tujuan/sumber"
+              >
+                <option value="">{{ cap.accountName || 'Rekening Default' }}</option>
+                <option v-for="acc in financeStore.accounts" :key="acc.id" :value="acc.name">
+                  {{ acc.name }}
+                </option>
+              </select>
               <button
                 v-if="cap.status === 'pending_review' && cap.amount > 0"
-                @click="store.approveCapture(cap.id)"
+                @click="approveWithOverride(cap)"
                 type="button"
                 class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
               >
@@ -343,7 +369,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useAutoCaptureStore, SUPPORTED_PROVIDERS } from '../../stores/autoCaptureStore'
 import { useFinanceStore } from '../../stores/financeStore'
 import Icon from '../common/Icon.vue'
@@ -352,6 +378,7 @@ const store = useAutoCaptureStore()
 const financeStore = useFinanceStore()
 
 const localProviderMap = ref({})
+const pendingAccountOverrides = ref({})
 const activeFilter = ref('all')
 
 const simPkg = ref('com.bca')
@@ -359,12 +386,16 @@ const simTitle = ref('BCA mobile')
 const simText = ref('m-BCA: Trf CR 150,000.00 dari BUDI SANTOSO a/c 1234567890')
 const simBypassDedup = ref(true)
 const simRunning = ref(false)
+const nativeTestRunning = ref(false)
+const nativeTestMsg = ref('')
+let pollTimer = null
 
 const presets = [
   { label: 'BCA Masuk (CR)', pkg: 'com.bca', title: 'BCA mobile', text: 'm-BCA: Trf CR 150,000.00 dari BUDI SANTOSO a/c 1234567890' },
-  { label: 'myBCA QRIS Keluar', pkg: 'com.bca.mybca.omni.android', title: 'myBCA', text: 'Pembayaran QRIS ke Kopi Kenangan sebesar Rp 38.500 berhasil.' },
+  { label: 'GoBiz QRIS Masuk', pkg: 'com.gojek.gobiz', title: 'GoBiz', text: 'Pembayaran QRIS GoBiz diterima sebesar Rp 85.000 dari Pelanggan' },
+  { label: 'Blu BCA Keluar', pkg: 'com.bcadigital.blu', title: 'blu by BCA Digital', text: 'Pembayaran QRIS ke Warung Makan sebesar Rp 45.000 berhasil' },
   { label: 'Livin Mandiri QRIS', pkg: 'id.bmri.livin', title: "Livin' by Mandiri", text: 'Pembayaran QRIS sukses sebesar Rp125.000 di Indomaret Jogja' },
-  { label: 'GoPay Terima Omset', pkg: 'com.gojek.app', title: 'GoPay', text: 'Kamu berhasil menerima Rp 75.000 dari QRIS Pelanggan' },
+  { label: 'SMS BRI Masuk', pkg: 'com.google.android.apps.messaging', title: 'BRI', text: 'BRI Info: Transfer masuk ke rekening sebesar Rp 500.000 dari SITI berhasil' },
   { label: 'DANA Bayar PLN', pkg: 'com.id.dana', title: 'DANA', text: 'Berhasil bayar Rp 42.000 ke PLN Token Listrik' },
   { label: 'Filter OTP (Harus Ditolak)', pkg: 'com.bca', title: 'BCA', text: 'Kode OTP rahasia Anda adalah 849201. Jangan berikan kepada siapapun!' },
   { label: 'Filter Promo (Harus Ditolak)', pkg: 'com.gojek.app', title: 'GoPay Promo', text: 'Promo Spesial! Cashback hingga Rp 50.000 untuk transaksi hari ini!' }
@@ -391,7 +422,31 @@ watch(() => store.settings.providerAccountMap, (val) => {
 onMounted(async () => {
   await store.loadCaptures()
   await store.refreshNativeStatus()
+  pollTimer = setInterval(() => {
+    store.loadCaptures()
+    store.refreshNativeStatus()
+  }, 8000)
 })
+
+onUnmounted(() => {
+  if (pollTimer) clearInterval(pollTimer)
+})
+
+async function runNativeOsTest() {
+  nativeTestRunning.value = true
+  nativeTestMsg.value = ''
+  try {
+    const res = await store.triggerNativeTestNotification()
+    nativeTestMsg.value = res?.message || 'Selesai memeriksa notifikasi OS Android.'
+  } finally {
+    nativeTestRunning.value = false
+  }
+}
+
+async function approveWithOverride(cap) {
+  const overrideAcc = pendingAccountOverrides.value[cap.id]
+  await store.approveCapture(cap.id, overrideAcc ? { accountName: overrideAcc } : {})
+}
 
 function applyPreset(p) {
   simPkg.value = p.pkg

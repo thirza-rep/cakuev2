@@ -570,7 +570,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useFinanceStore } from '../../stores/financeStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import Icon from '../common/Icon.vue'
@@ -579,6 +579,13 @@ defineEmits(['close'])
 
 const financeStore = useFinanceStore()
 const settingsStore = useSettingsStore()
+
+const defaultPrimaryAccount = computed(() => {
+  return financeStore.bankAccounts[0]?.name || financeStore.accounts[0]?.name || 'Bank Operasional'
+})
+const defaultCashAccount = computed(() => {
+  return financeStore.cashAccounts[0]?.name || financeStore.accounts[1]?.name || financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)'
+})
 
 // Default tab: Langsung ke Catat Pengeluaran Cepat
 const activeMode = ref('expense')
@@ -589,7 +596,7 @@ const expenseForm = ref({
   amount: 25000,
   desc: 'Makan Siang',
   category: 'Makan & Minum',
-  account: 'BCA Prioritas'
+  account: defaultPrimaryAccount.value
 })
 
 // Form Catat Pemasukan
@@ -597,16 +604,37 @@ const incomeForm = ref({
   amount: 500000,
   desc: 'Gaji / Hasil Penjualan',
   category: 'Gaji & Upah',
-  account: 'BCA Prioritas'
+  account: defaultPrimaryAccount.value
 })
 
 // Form Pindah Saldo
 const transferForm = ref({
-  fromAccount: 'BCA Prioritas',
-  toAccount: 'Dompet Tunai (Cash)',
+  fromAccount: defaultPrimaryAccount.value,
+  toAccount: defaultCashAccount.value,
   amount: 100000,
   note: 'Tarik Tunai'
 })
+
+watch(
+  () => financeStore.accounts,
+  (accs) => {
+    if (!accs || accs.length === 0) return
+    const names = accs.map(a => a.name)
+    if (!names.includes(expenseForm.value.account)) {
+      expenseForm.value.account = defaultPrimaryAccount.value
+    }
+    if (!names.includes(incomeForm.value.account)) {
+      incomeForm.value.account = defaultPrimaryAccount.value
+    }
+    if (!names.includes(transferForm.value.fromAccount)) {
+      transferForm.value.fromAccount = defaultPrimaryAccount.value
+    }
+    if (!names.includes(transferForm.value.toAccount)) {
+      transferForm.value.toAccount = defaultCashAccount.value
+    }
+  },
+  { immediate: true, deep: true }
+)
 
 // Saldo Rekening untuk Validasi Real-Time
 const expenseAccountBalance = computed(() => {

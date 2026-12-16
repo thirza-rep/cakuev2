@@ -1,12 +1,12 @@
 {
-  "version": "1.3.0",
-  "buildId": "20261216-130",
-  "nativeVersionCode": 3,
-  "releaseDate": "2026-12-16",
-  "releaseNotes": "v1.3.0: Auto-Rekap Notifikasi Bank & E-Wallet (Android Listener + Smart Multi-Bank Parser + Simulator Web).",
+  "version": "1.4.0",
+  "buildId": "20261217-140",
+  "nativeVersionCode": 4,
+  "releaseDate": "2026-12-17",
+  "releaseNotes": "v1.4.0: Perbaikan Registrasi Google + Pilih Jenis Akun (Pribadi/Usaha), Pemisahan Role Tenant, Perbaikan Input Kas & Matriks Stok Cabang Dinamis, Hardening Auto-Rekap Bank (Blu/GoBiz/SMS/OS Test), dan Live PostgreSQL Inspector.",
   "otaBundleUrl": "https://cakue.codevits.site/updates/dist-ota.zip",
   "windowsUpdateUrl": "https://cakue.codevits.site/updates/win",
-  "androidApkUrl": "https://cakue.codevits.site/updates/win/CAKUE-Android-v1.3.0.apk",
-  "windowsExeUrl": "https://cakue.codevits.site/updates/win/CAKUE-Setup-1.3.0.exe",
+  "androidApkUrl": "https://cakue.codevits.site/updates/win/CAKUE-Android-v1.4.0.apk",
+  "windowsExeUrl": "https://cakue.codevits.site/updates/win/CAKUE-Setup-1.4.0.exe",
   "publicReleaseUrl": "https://github.com/thirza-rep/cakue-app/releases/latest"
 }

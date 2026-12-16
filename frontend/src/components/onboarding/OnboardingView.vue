@@ -61,6 +61,23 @@
           <p class="text-xs sm:text-sm text-slate-500 max-w-sm mx-auto leading-relaxed font-medium">
             Satu aplikasi cerdas untuk mengelola dompet pribadi dan pembukuan usaha Anda secara rapi dan presisi.
           </p>
+
+          <div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5 max-w-sm mx-auto">
+            <button
+              @click="$emit('go-register')"
+              type="button"
+              class="w-full sm:w-auto flex-1 py-2.5 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+            >
+              Daftar Akun Baru
+            </button>
+            <button
+              @click="$emit('go-login')"
+              type="button"
+              class="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-all cursor-pointer"
+            >
+              Sudah Punya Akun
+            </button>
+          </div>
         </div>
 
         <!-- ============================================== -->
@@ -92,6 +109,17 @@
             <p class="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
               Keuangan belanja pribadi bergaya <strong>Mobile Banking</strong>, dan keuangan toko bergaya <strong>SaaS ERP</strong>. Nol risiko uang pribadi dan usaha tercampur.
             </p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 max-w-sm mx-auto pt-1 text-left text-[11px]">
+            <div class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+              <div class="font-extrabold text-emerald-900">Mode Pribadi</div>
+              <div class="text-slate-600 mt-0.5">Rekening, pengeluaran harian, utang & auto-rekap mutasi.</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-teal-50/70 border border-teal-200">
+              <div class="font-extrabold text-teal-900">Mode Usaha</div>
+              <div class="text-slate-600 mt-0.5">Kasir POS, multi-outlet, stok produk, jurnal kas & aset.</div>
+            </div>
           </div>
         </div>
 

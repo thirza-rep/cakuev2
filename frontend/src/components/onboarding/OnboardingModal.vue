@@ -76,7 +76,7 @@
                 <span>Surat Jalan (In-Transit): 25 Pcs</span>
               </div>
               <div class="flex items-center justify-between pt-2 border-t border-slate-200 text-slate-600">
-                <span class="font-medium">Cabang Jakarta Selatan</span>
+                <span class="font-medium">Outlet Utama Usaha</span>
                 <span class="font-bold text-emerald-700 font-mono">+25 Pcs (Real-time)</span>
               </div>
             </div>
@@ -109,7 +109,7 @@
           <div class="text-center space-y-2">
             <h3 class="text-lg sm:text-xl font-black text-slate-900">Kecerdasan Buatan & Otomasi Finansial</h3>
             <p class="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-              Seluruh sistem berjalan di server lokal Anda sendiri (PostgreSQL 16 @ CasaOS) dengan integritas data aman secara mandiri dan efisien.
+              Seluruh pembukuan tersimpan presisi di server <strong>PostgreSQL 16 (Mini Server)</strong> sehingga data lintas perangkat (Web, Desktop, Android) selalu sinkron real-time.
             </p>
           </div>
         </div>

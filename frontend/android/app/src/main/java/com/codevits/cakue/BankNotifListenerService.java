@@ -25,9 +25,21 @@ public class BankNotifListenerService extends NotificationListenerService {
     private static long lastTimestamp = 0L;
 
     private static final Set<String> FINANCE_PACKAGE_HINTS = new HashSet<>(Arrays.asList(
-        "bca", "mandiri", "livin", "bri", "brimo", "bni", "wondr",
-        "seabank", "bankbk", "jago", "jenius", "btpn", "bsi", "cimb",
-        "permata", "danamon", "gojek", "gopay", "ovo", "dana", "shopee", "linkaja"
+        "bca", "bcadigital", "blu", "mandiri", "livin", "bri", "brimo", "bni", "wondr",
+        "seabank", "bankbk", "jago", "jenius", "btpn", "bsi", "byond", "cimb", "octo",
+        "permata", "danamon", "allo", "krom", "superbank", "neobank", "bankneo", "bnc",
+        "gobiz", "grab", "gojek", "gopay", "ovo", "dana", "danabisnis", "shopee",
+        "linkaja", "flip", "midtrans", "qris"
+    ));
+
+    private static final Set<String> SMS_EMAIL_HINTS = new HashSet<>(Arrays.asList(
+        "messaging", "mms", "sms", "com.google.android.gm"
+    ));
+
+    private static final Set<String> FINANCIAL_TEXT_HINTS = new HashSet<>(Arrays.asList(
+        "bca", "mandiri", "livin", "bri", "brimo", "bni", "wondr", "seabank", "jago",
+        "bsi", "cimb", "permata", "danamon", "gopay", "ovo", "dana", "shopeepay",
+        "qris", "gobiz", "mutasi", "transfer", "saldo"
     ));
 
     private boolean isFinancialPackage(String pkg) {
@@ -35,6 +47,25 @@ public class BankNotifListenerService extends NotificationListenerService {
         String lower = pkg.toLowerCase();
         for (String hint : FINANCE_PACKAGE_HINTS) {
             if (lower.contains(hint)) return true;
+        }
+        return false;
+    }
+
+    private boolean isSmsOrEmailPackage(String pkg) {
+        if (pkg == null) return false;
+        String lower = pkg.toLowerCase();
+        for (String hint : SMS_EMAIL_HINTS) {
+            if (lower.contains(hint)) return true;
+        }
+        return false;
+    }
+
+    private boolean looksLikeBankSmsOrEmail(String combined) {
+        String lower = combined.toLowerCase();
+        boolean hasCurrency = lower.contains("rp") || lower.contains("idr");
+        if (!hasCurrency) return false;
+        for (String kw : FINANCIAL_TEXT_HINTS) {
+            if (lower.contains(kw)) return true;
         }
         return false;
     }
@@ -55,15 +86,6 @@ public class BankNotifListenerService extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
         String pkg = sbn.getPackageName();
-        if (!isFinancialPackage(pkg)) return;
-
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (!prefs.getBoolean("enabled", false)) return;
-
-        String token = prefs.getString("authToken", "");
-        String serverUrl = prefs.getString("serverUrl", "");
-        String ownerEmail = prefs.getString("ownerEmail", "");
-        if (token.isEmpty() || serverUrl.isEmpty()) return;
 
         Notification notif = sbn.getNotification();
         if (notif == null || notif.extras == null) return;
@@ -78,38 +100,97 @@ public class BankNotifListenerService extends NotificationListenerService {
         if (text.isEmpty() && title.isEmpty()) return;
 
         String combined = (title + " " + text).trim();
+        boolean isSelfTest = "com.codevits.cakue".equals(pkg) && title.startsWith("[CAKUE TEST]");
+        boolean isAllowedApp = isSelfTest
+            || isFinancialPackage(pkg)
+            || (isSmsOrEmailPackage(pkg) && looksLikeBankSmsOrEmail(combined));
+
+        if (!isAllowedApp) return;
         if (containsBlockedOtpOrPromo(combined)) return;
+
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (!isSelfTest && !prefs.getBoolean("enabled", false)) return;
+
+        String token = prefs.getString("authToken", "");
+        String serverUrl = prefs.getString("serverUrl", "");
+        String ownerEmail = prefs.getString("ownerEmail", "");
+        if (token.isEmpty() || serverUrl.isEmpty()) {
+            prefs.edit()
+                .putString("lastPackage", pkg)
+                .putString("lastTitle", title)
+                .putString("lastPostStatus", "NO_AUTH")
+                .putString("lastError", "Buka aplikasi CAKUE dan login terlebih dahulu")
+                .putLong("lastCapturedAt", System.currentTimeMillis())
+                .apply();
+            return;
+        }
 
         long now = System.currentTimeMillis();
         String sig = pkg + "|" + combined;
-        if (sig.equals(lastSignature) && (now - lastTimestamp) < 3500L) {
+        if (!isSelfTest && sig.equals(lastSignature) && (now - lastTimestamp) < 3500L) {
             return;
         }
         lastSignature = sig;
         lastTimestamp = now;
 
-        EXECUTOR.execute(() -> sendOrQueue(prefs, serverUrl, token, ownerEmail, pkg, title, text, now));
+        String cleanTitle = isSelfTest ? title.replace("[CAKUE TEST] ", "").trim() : title;
+        String src = isSelfTest ? "android_os_test" : "android_notif";
+        EXECUTOR.execute(() -> sendOrQueue(prefs, serverUrl, token, ownerEmail, pkg, cleanTitle, text, src, now));
     }
 
     public static void sendOrQueue(SharedPreferences prefs, String serverUrl, String token, String ownerEmail,
-                                   String pkg, String title, String text, long timestampMs) {
+                                   String pkg, String title, String text, String source, long timestampMs) {
         try {
             JSONObject payload = new JSONObject();
             payload.put("packageName", pkg);
             payload.put("title", title);
             payload.put("text", text);
-            payload.put("source", "android_notif");
+            payload.put("source", source);
             payload.put("timestampMs", timestampMs);
+            if ("android_os_test".equals(source)) {
+                payload.put("forceIgnoreDuplicate", true);
+            }
 
-            if (postCapture(serverUrl, token, ownerEmail, payload)) {
+            PostResult result = postCaptureDetailed(serverUrl, token, ownerEmail, payload);
+            prefs.edit()
+                .putLong("lastCapturedAt", timestampMs)
+                .putString("lastPackage", pkg)
+                .putString("lastTitle", title)
+                .putString("lastPostStatus", result.ok ? ("HTTP_" + result.code) : "QUEUED_OFFLINE")
+                .putString("lastError", result.ok ? "" : result.error)
+                .apply();
+
+            if (result.ok) {
                 BankNotifPlugin.emitCapturedToJs(payload);
             } else {
                 queueOffline(prefs, payload);
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            prefs.edit()
+                .putLong("lastCapturedAt", timestampMs)
+                .putString("lastPackage", pkg)
+                .putString("lastPostStatus", "ERROR")
+                .putString("lastError", String.valueOf(e.getMessage()))
+                .apply();
+        }
     }
 
     public static boolean postCapture(String serverUrl, String token, String ownerEmail, JSONObject payload) {
+        return postCaptureDetailed(serverUrl, token, ownerEmail, payload).ok;
+    }
+
+    private static class PostResult {
+        boolean ok;
+        int code;
+        String error;
+        PostResult(boolean ok, int code, String error) {
+            this.ok = ok;
+            this.code = code;
+            this.error = error;
+        }
+    }
+
+    private static PostResult postCaptureDetailed(String serverUrl, String token, String ownerEmail, JSONObject payload) {
         HttpURLConnection conn = null;
         try {
             String base = serverUrl.endsWith("/") ? serverUrl.substring(0, serverUrl.length() - 1) : serverUrl;
@@ -131,9 +212,10 @@ public class BankNotifListenerService extends NotificationListenerService {
                 os.flush();
             }
             int code = conn.getResponseCode();
-            return code >= 200 && code < 300;
+            boolean ok = code >= 200 && code < 300;
+            return new PostResult(ok, code, ok ? "" : ("HTTP status " + code));
         } catch (Exception e) {
-            return false;
+            return new PostResult(false, 0, String.valueOf(e.getMessage()));
         } finally {
             if (conn != null) conn.disconnect();
         }

@@ -16,7 +16,7 @@ export const ROLES = {
     title: 'Super Admin (Root Platform)',
     badge: 'Super Admin (Root)',
     color: 'bg-indigo-100 text-indigo-900 border-indigo-300 font-extrabold',
-    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'auto-recap', 'branches', 'owners', 'settings', 'profile'],
+    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'auto-recap', 'db-inspector', 'branches', 'owners', 'settings', 'profile'],
     defaultModule: 'dashboard',
     canSwitchBranch: true,
     canExportReports: true,
@@ -43,7 +43,7 @@ export const ROLES = {
     title: 'Owner & Direktur Bisnis',
     badge: 'Owner (Tenant)',
     color: 'bg-purple-100 text-purple-800 border-purple-200',
-    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'auto-recap', 'branches', 'settings', 'profile'],
+    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'auto-recap', 'db-inspector', 'branches', 'settings', 'profile'],
     defaultModule: 'dashboard',
     canSwitchBranch: true,
     canExportReports: true,
@@ -70,7 +70,7 @@ export const ROLES = {
     title: 'Manajer Cabang',
     badge: 'Manajer Cabang',
     color: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'journal', 'auto-recap', 'branches', 'settings', 'profile'],
+    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'journal', 'auto-recap', 'db-inspector', 'branches', 'settings', 'profile'],
     defaultModule: 'dashboard',
     canSwitchBranch: true,
     canExportReports: true,
@@ -183,6 +183,22 @@ export const useAuthStore = defineStore('auth', () => {
     }
   })
 
+  function isDemoOrAdminEmail(email) {
+    const lower = String(email || '').toLowerCase().trim()
+    return lower === 'budi.santoso@cakue.id' || lower === 'demo@cakue.id' || lower === 'admin@cakue.id'
+  }
+
+  function formatJoinedDate(u) {
+    const ts = u?.created_at || u?.joinedDate
+    if (ts) {
+      const d = new Date(ts)
+      if (!Number.isNaN(d.getTime())) {
+        return d.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+      }
+    }
+    return new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+  }
+
   // Helper ID akun personal / rekening nasabah unik (Cegah kebocoran dummy rekening)
   function formatAccountNumber(u) {
     if (u?.phone && String(u.phone).trim().length > 4) {
@@ -200,20 +216,22 @@ export const useAuthStore = defineStore('auth', () => {
     name: parsedUser?.account_type === 'personal' ? parsedUser.name : 'Pengguna Personal',
     email: parsedUser?.account_type === 'personal' ? parsedUser.email : '',
     accountNumber: formatAccountNumber(parsedUser),
-    role: 'Nasabah Pribadi',
-    joinedDate: 'Oktober 2026'
+    role: 'Akun Pribadi',
+    joinedDate: formatJoinedDate(parsedUser)
   })
 
-  let initialBranch = localStorage.getItem('cakue_current_branch') || parsedUser?.branch_name
-  if (!initialBranch || initialBranch.includes('Jakarta') || initialBranch.includes('Bandung') || initialBranch.includes('Surabaya') || initialBranch.includes('Central Hub')) {
-    initialBranch = 'Cabang 1 - Malioboro'
+  let initialBranch = localStorage.getItem('cakue_current_branch') || parsedUser?.branch_name || ''
+  if (!isDemoOrAdminEmail(parsedUser?.email) && (initialBranch.includes('Jakarta') || initialBranch.includes('Bandung') || initialBranch.includes('Surabaya') || initialBranch.includes('Central Hub'))) {
+    initialBranch = parsedUser?.branch_name || 'Outlet Utama'
     localStorage.setItem('cakue_current_branch', initialBranch)
+  } else if (!initialBranch) {
+    initialBranch = isDemoOrAdminEmail(parsedUser?.email) ? 'Cabang 1 - Malioboro' : 'Outlet Utama'
   }
 
   const businessUser = ref({
-    name: parsedUser?.name || 'Master Administrator',
+    name: parsedUser?.name || 'Pengguna Bisnis',
     email: parsedUser?.email || '',
-    companyName: parsedUser?.companyName || (parsedUser?.email === 'admin@cakue.id' ? 'PT CAKUE Nusantara Berkah (Jogja)' : 'Usaha Saya'),
+    companyName: parsedUser?.company_name || parsedUser?.companyName || (isDemoOrAdminEmail(parsedUser?.email) ? 'PT CAKUE Nusantara Berkah (Jogja)' : 'Usaha Saya'),
     role: ROLES[(parsedUser?.role || activeBusinessRole.value).toUpperCase()]?.title || 'Owner & Direktur',
     currentBranch: initialBranch
   })
@@ -317,37 +335,38 @@ export const useAuthStore = defineStore('auth', () => {
     }
   ]
 
+  const isDemoSession = isDemoOrAdminEmail(parsedUser?.email)
   const savedBranches = localStorage.getItem('cakue_branches')
-  let initialBranches = defaultBranches
+  let initialBranches = isDemoSession ? defaultBranches : []
   if (savedBranches) {
     try {
       const parsed = JSON.parse(savedBranches)
       if (Array.isArray(parsed) && parsed.length > 0) {
-        // Hapus cabang lama Jakarta, Bandung, Surabaya, wh-1
-        const cleanJogja = parsed
-          .filter(b => !['br-1', 'br-2', 'br-3', 'wh-1'].includes(b.id) && !b.name?.includes('Jakarta') && !b.name?.includes('Bandung') && !b.name?.includes('Surabaya') && !b.name?.includes('Central Hub'))
-          .map(b => {
-            const def = defaultBranches.find(d => d.id === b.id)
-            return {
-              status: 'open',
-              code: b.code || (def ? def.code : 'JOG-01'),
-              city: b.city || (def ? def.city : 'D.I. Yogyakarta'),
-              address: b.address || (def ? def.address : 'Alamat Cabang'),
-              phone: b.phone || (def ? def.phone : '0812-0000-0000'),
-              managerName: b.managerName || (def ? def.managerName : 'Manajer Cabang'),
-              operatingHours: b.operatingHours || (def ? def.operatingHours : '08:00 - 22:00 WIB'),
-              createdAt: b.createdAt || (def ? def.createdAt : '2026-10-21'),
-              ...b
-            }
-          })
-        if (cleanJogja.length >= 6) {
-          initialBranches = cleanJogja
+        if (isDemoSession) {
+          const cleanJogja = parsed
+            .filter(b => !['br-1', 'br-2', 'br-3', 'wh-1'].includes(b.id) && !b.name?.includes('Jakarta') && !b.name?.includes('Bandung') && !b.name?.includes('Surabaya') && !b.name?.includes('Central Hub'))
+            .map(b => {
+              const def = defaultBranches.find(d => d.id === b.id)
+              return {
+                status: 'open',
+                code: b.code || (def ? def.code : 'JOG-01'),
+                city: b.city || (def ? def.city : 'D.I. Yogyakarta'),
+                address: b.address || (def ? def.address : 'Alamat Cabang'),
+                phone: b.phone || (def ? def.phone : '0812-0000-0000'),
+                managerName: b.managerName || (def ? def.managerName : 'Manajer Cabang'),
+                operatingHours: b.operatingHours || (def ? def.operatingHours : '08:00 - 22:00 WIB'),
+                createdAt: b.createdAt || (def ? def.createdAt : '2026-10-21'),
+                ...b
+              }
+            })
+          initialBranches = cleanJogja.length >= 6 ? cleanJogja : defaultBranches
         } else {
-          initialBranches = defaultBranches
+          // Jangan bocorkan daftar cabang demo Jogja ke tenant non-demo
+          initialBranches = parsed.filter(b => !String(b.id || '').startsWith('jogja-'))
         }
       }
     } catch (e) {
-      initialBranches = defaultBranches
+      initialBranches = isDemoSession ? defaultBranches : []
     }
   }
   localStorage.setItem('cakue_branches', JSON.stringify(initialBranches))
@@ -365,10 +384,10 @@ export const useAuthStore = defineStore('auth', () => {
     if (isPersonalUser.value) {
       return {
         id: 'personal',
-        title: 'Nasabah Pribadi',
-        badge: 'Personal User',
+        title: 'Akun Pribadi',
+        badge: 'Personal',
         color: 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold',
-        allowedModules: ['overview', 'quick-record', 'analytics', 'mutations', 'excel-report', 'pockets', 'debts', 'auto-recap', 'profile'],
+        allowedModules: ['overview', 'quick-record', 'analytics', 'mutations', 'excel-report', 'pockets', 'debts', 'auto-recap', 'db-inspector', 'profile', 'settings'],
         defaultModule: 'overview',
         canSwitchBranch: false,
         canExportReports: false,
@@ -432,9 +451,6 @@ export const useAuthStore = defineStore('auth', () => {
   function canAccess(moduleId) {
     if (moduleId === 'profile') return true
     if (moduleId === 'owners') return canManageOwners.value
-    if (accountType.value === 'personal') {
-      return moduleId === 'profile' || moduleId === 'settings'
-    }
     return currentRoleConfig.value.allowedModules.includes(moduleId)
   }
 
@@ -572,10 +588,11 @@ export const useAuthStore = defineStore('auth', () => {
     if (idx !== -1) {
       const removed = branches.value.splice(idx, 1)[0]
       useSyncStore().enqueueAndSend(currentUser.value?.email, 'DELETE', `/api/branches/${encodeURIComponent(branchId)}`)
-      // Jika cabang yang dihapus adalah cabang aktif saat ini, kembalikan ke Cabang 1 - Malioboro
+      // Jika cabang yang dihapus adalah cabang aktif saat ini, kembalikan ke cabang pertama
       if (businessUser.value.currentBranch === removed.name) {
-        businessUser.value.currentBranch = 'Cabang 1 - Malioboro'
-        localStorage.setItem('cakue_current_branch', 'Cabang 1 - Malioboro')
+        const nextBranchName = branches.value[0]?.name || 'Outlet Utama'
+        businessUser.value.currentBranch = nextBranchName
+        localStorage.setItem('cakue_current_branch', nextBranchName)
       }
       return { success: true, removed }
     }
@@ -609,7 +626,10 @@ export const useAuthStore = defineStore('auth', () => {
 
   function setAppMode(type) {
     if (type === 'business' && currentUser.value?.account_type === 'personal') {
-      return { allowed: false, message: 'Akun Anda adalah akun Nasabah Pribadi. Silakan gunakan formulir Daftarkan Usaha untuk upgrade resmi.' }
+      return { allowed: false, message: 'Akun Anda adalah Akun Pribadi. Gunakan formulir Daftarkan Usaha untuk upgrade resmi.' }
+    }
+    if (type === 'personal' && currentUser.value?.account_type === 'business' && !isSuperAdmin.value && !isDemoOrAdminEmail(currentUser.value?.email)) {
+      return { allowed: false, message: 'Akun Usaha tetap beroperasi pada Portal Usaha (ERP) agar pembukuan tidak tercampur.' }
     }
     accountType.value = type
     localStorage.setItem('cakue_account_type', type)
@@ -619,24 +639,31 @@ export const useAuthStore = defineStore('auth', () => {
   async function loadBranchesFromServer() {
     try {
       const res = await api.get('/api/branches')
-      if (res.success && Array.isArray(res.data) && res.data.length > 0) {
-        branches.value = res.data.map(b => ({
+      if (res.success && Array.isArray(res.data)) {
+        const filtered = (res.data.length > 0 && isDemoOrAdminEmail(currentUser.value?.email))
+          ? res.data
+          : res.data.filter(b => b.owner_email || b.id === currentUser.value?.branch_id)
+        branches.value = filtered.map(b => ({
           id: b.id,
-          code: b.id.toUpperCase(),
+          code: b.code || b.id.toUpperCase(),
           name: b.name,
           type: b.type,
-          city: b.address ? b.address.split(',').pop().trim() : 'D.I. Yogyakarta',
+          city: b.city || (b.address ? b.address.split(',').pop().trim() : 'Indonesia'),
           address: b.address,
-          phone: '0812-3456-7890',
-          status: 'open',
-          managerName: 'Kepala Cabang',
-          operatingHours: '08:00 - 22:00 WIB',
-          createdAt: b.created_at ? new Date(b.created_at).toISOString().split('T')[0] : '2026-10-21'
+          phone: b.phone || '0812-0000-0000',
+          status: b.status || 'open',
+          managerName: b.manager_name || 'Kepala Cabang',
+          operatingHours: b.operating_hours || '08:00 - 22:00 WIB',
+          createdAt: b.created_at ? new Date(b.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]
         }))
         localStorage.setItem('cakue_branches', JSON.stringify(branches.value))
+        if (branches.value.length > 0 && !branches.value.some(x => x.name === businessUser.value.currentBranch)) {
+          businessUser.value.currentBranch = branches.value[0].name
+          localStorage.setItem('cakue_current_branch', branches.value[0].name)
+        }
       }
     } catch (e) {
-      console.warn('Gagal memuat cabang dari server, menggunakan default lokal:', e)
+      console.warn('Gagal memuat cabang dari server:', e)
     }
   }
 
@@ -666,17 +693,17 @@ export const useAuthStore = defineStore('auth', () => {
             name: u.name,
             email: u.email,
             accountNumber: formatAccountNumber(u),
-            role: 'Nasabah Pribadi',
-            joinedDate: 'Oktober 2026'
+            role: 'Akun Pribadi',
+            joinedDate: formatJoinedDate(u)
           }
         } else {
           businessUser.value = {
             id: u.id,
             name: u.name,
             email: u.email,
-            companyName: 'PT CAKUE Nusantara Berkah (Jogja)',
+            companyName: u.company_name || u.companyName || (isDemoOrAdminEmail(u.email) ? 'PT CAKUE Nusantara Berkah (Jogja)' : `Usaha ${u.name}`),
             role: ROLES[(u.role || 'owner').toUpperCase()]?.title || u.role,
-            currentBranch: u.branch_name || 'Cabang 1 - Malioboro'
+            currentBranch: u.branch_name || 'Outlet Utama'
           }
           setBusinessRole(u.role || 'owner')
         }
@@ -776,24 +803,26 @@ export const useAuthStore = defineStore('auth', () => {
           accountType.value = u.account_type || accountTypeTarget
           
           if (accountType.value === 'business') {
-            const roleKey = u.role || (u.email === 'admin@cakue.id' ? 'superadmin' : roleTarget)
+            const roleKey = u.role || (u.email === 'admin@cakue.id' ? 'superadmin' : (roleTarget || 'owner'))
             setBusinessRole(roleKey)
             businessUser.value = {
+              id: u.id,
               name: u.name,
               email: u.email,
               username: u.username,
-              companyName: u.companyName || (roleKey === 'superadmin' ? 'PT CAKUE Nusantara Berkah (Jogja)' : 'CV Cakue Nusantara (Mitra)'),
+              companyName: u.company_name || u.companyName || (isDemoOrAdminEmail(u.email) ? 'PT CAKUE Nusantara Berkah (Jogja)' : `Usaha ${u.name}`),
               role: ROLES[roleKey.toUpperCase()]?.title || 'Owner & Direktur Bisnis',
-              currentBranch: u.branch_name || 'Cabang 1 - Malioboro'
+              currentBranch: u.branch_name || 'Outlet Utama'
             }
           } else {
             personalUser.value = {
+              id: u.id,
               name: u.name,
               email: u.email,
               username: u.username,
               accountNumber: formatAccountNumber(u),
-              role: 'Nasabah Pribadi',
-              joinedDate: 'Oktober 2026'
+              role: 'Akun Pribadi',
+              joinedDate: formatJoinedDate(u)
             }
           }
 
@@ -939,18 +968,22 @@ export const useAuthStore = defineStore('auth', () => {
     })
   }
 
-  // 11. Register Akun Baru dari Google Sign-In (Dengan Username & Password)
-  async function registerWithGoogle({ username, password, accountType: targetAccountType = null }) {
+  // 11. Register Akun Baru dari Google Sign-In (Dengan Pilihan Pribadi/Usaha, Username & Password)
+  async function registerWithGoogle({ username, password, accountType: targetAccountType = null, companyName = null, branchName = null }) {
     if (!pendingGoogleData.value) {
       return { success: false, message: 'Data pendaftaran Google tidak ditemukan. Silakan ulangi autentikasi Google.' }
     }
 
     try {
+      const chosenType = targetAccountType || pendingGoogleData.value.account_type || 'personal'
       const payload = {
         ...pendingGoogleData.value,
         username,
         password,
-        account_type: targetAccountType || pendingGoogleData.value.account_type || 'business'
+        account_type: chosenType,
+        role: chosenType === 'personal' ? 'personal' : 'owner',
+        company_name: chosenType === 'business' ? (companyName || pendingGoogleData.value.company_name || `Usaha ${pendingGoogleData.value.name || username}`) : null,
+        branch_name: chosenType === 'business' ? branchName : null
       }
 
       const res = await api.post('/api/auth/register-google', payload)
@@ -959,27 +992,29 @@ export const useAuthStore = defineStore('auth', () => {
         const u = res.user
         currentUser.value = u
         isAuthenticated.value = true
-        accountType.value = u.account_type || payload.account_type
+        accountType.value = u.account_type || chosenType
 
         if (accountType.value === 'business') {
           const roleKey = u.role || 'owner'
           setBusinessRole(roleKey)
           businessUser.value = {
+            id: u.id,
             name: u.name,
             email: u.email,
             username: u.username,
-            companyName: 'Usaha Saya',
+            companyName: u.company_name || payload.company_name || 'Usaha Saya',
             role: ROLES[roleKey.toUpperCase()]?.title || 'Owner & Direktur Bisnis',
-            currentBranch: u.branch_name || 'Cabang 1 - Malioboro'
+            currentBranch: u.branch_name || 'Outlet Utama'
           }
         } else {
           personalUser.value = {
+            id: u.id,
             name: u.name,
             email: u.email,
             username: u.username,
             accountNumber: formatAccountNumber(u),
-            role: 'Nasabah Pribadi',
-            joinedDate: 'Oktober 2026'
+            role: 'Akun Pribadi',
+            joinedDate: formatJoinedDate(u)
           }
         }
 
@@ -1065,7 +1100,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function register(name, email, password, type = 'business', role = 'owner', branchId = 'jogja-1') {
+  async function register(name, email, password, type = 'business', role = 'owner', branchId = null, companyName = null) {
     if (!name || !email) {
       return { success: false, message: 'Nama dan email wajib diisi!' }
     }
@@ -1076,8 +1111,9 @@ export const useAuthStore = defineStore('auth', () => {
         email: email.trim(),
         password,
         account_type: type,
-        role,
-        branch_id: branchId
+        role: type === 'personal' ? 'personal' : role,
+        branch_id: branchId,
+        company_name: type === 'business' ? (companyName || `Usaha ${name.trim()}`) : null
       })
 
       if (res.success && res.user) {
@@ -1087,28 +1123,32 @@ export const useAuthStore = defineStore('auth', () => {
         }
         currentUser.value = u
         isAuthenticated.value = true
-        accountType.value = type
+        accountType.value = u.account_type || type
         localStorage.setItem('cakue_is_authenticated', 'true')
-        localStorage.setItem('cakue_account_type', type)
+        localStorage.setItem('cakue_account_type', accountType.value)
         localStorage.setItem('cakue_current_user', JSON.stringify(u))
 
-        if (type === 'personal') {
+        if (accountType.value === 'personal') {
           personalUser.value = {
             id: u.id,
             name: u.name,
             email: u.email,
             accountNumber: formatAccountNumber(u),
-            role: 'Nasabah Pribadi',
-            joinedDate: 'Oktober 2026'
+            role: 'Akun Pribadi',
+            joinedDate: formatJoinedDate(u)
           }
+          branches.value = []
         } else {
           businessUser.value = {
             id: u.id,
             name: u.name,
             email: u.email,
-            companyName: 'PT CAKUE Nusantara Berkah (Jogja)',
+            companyName: u.company_name || companyName || `Usaha ${u.name}`,
             role: ROLES[(u.role || 'owner').toUpperCase()]?.title || u.role,
-            currentBranch: 'Cabang 1 - Malioboro'
+            currentBranch: u.branch_name || 'Outlet Utama'
+          }
+          if (u.branch_name) {
+            localStorage.setItem('cakue_current_branch', u.branch_name)
           }
           setBusinessRole(u.role || 'owner')
         }
@@ -1186,8 +1226,12 @@ export const useAuthStore = defineStore('auth', () => {
         fStore.applyServerData(srv)
         sStore.applyServerData(srv)
         pStore.applyServerData(srv.posOrders)
-        if (Array.isArray(srv.branches) && srv.branches.length > 0) {
+        if (Array.isArray(srv.branches)) {
           branches.value = srv.branches
+          if (srv.branches.length > 0 && !srv.branches.some(b => b.name === businessUser.value.currentBranch)) {
+            businessUser.value.currentBranch = srv.branches[0].name
+            localStorage.setItem('cakue_current_branch', srv.branches[0].name)
+          }
         }
         if (srv.settings) {
           setStore.applyServerSettings(srv.settings)
@@ -1300,6 +1344,9 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem('cakue_is_authenticated')
     localStorage.removeItem('cakue_current_user')
     localStorage.removeItem('cakue_auth_token')
+    localStorage.removeItem('cakue_branches')
+    localStorage.removeItem('cakue_current_branch')
+    branches.value = []
     syncAllStores(null)
   }
 

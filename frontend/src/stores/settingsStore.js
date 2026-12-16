@@ -209,7 +209,7 @@ export const useSettingsStore = defineStore('settings', () => {
       email: email.trim(),
       phone: phone.trim(),
       role: role || 'cashier',
-      branch: branch || 'Cabang Jakarta Selatan',
+      branch: branch || 'Outlet Utama',
       active: true,
       pin: pin ? String(pin).trim() : '123456',
       joinedAt: new Date().toISOString().split('T')[0]

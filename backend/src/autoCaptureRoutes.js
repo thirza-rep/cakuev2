@@ -2,8 +2,9 @@ import express from 'express'
 import crypto from 'crypto'
 import { pool } from './db.js'
 import { parseBankNotification } from './bankNotifParser.js'
+import { isDemoEmail } from './seedDefaults.js'
 
-const DEFAULT_PROVIDER_MAP = {
+const DEMO_PROVIDER_MAP = {
   BCA: 'BCA Prioritas',
   Mandiri: 'Bank Mandiri Bisnis',
   BRI: 'Bank Operasional',
@@ -16,6 +17,10 @@ const DEFAULT_PROVIDER_MAP = {
   ShopeePay: 'QRIS & E-Wallet',
   QRIS: 'QRIS & E-Wallet'
 }
+
+const EWALLET_PROVIDERS = new Set([
+  'GoPay', 'OVO', 'DANA', 'ShopeePay', 'LinkAja', 'QRIS', 'GoBiz', 'GrabMerchant', 'Flip'
+])
 
 export function createAutoCaptureRouter(authenticateToken) {
   const router = express.Router()
@@ -32,16 +37,18 @@ export function createAutoCaptureRouter(authenticateToken) {
     if (res.rows.length > 0) return res.rows[0]
 
     const webhookToken = crypto.randomBytes(16).toString('hex')
+    const defaultMap = isDemoEmail(ownerEmail) ? DEMO_PROVIDER_MAP : {}
     const ins = await client.query(`
       INSERT INTO auto_capture_settings (owner_email, auto_post_enabled, min_confidence, provider_account_map, webhook_token)
       VALUES ($1, FALSE, 0.70, $2::jsonb, $3)
       RETURNING *
-    `, [ownerEmail, JSON.stringify(DEFAULT_PROVIDER_MAP), webhookToken])
+    `, [ownerEmail, JSON.stringify(defaultMap), webhookToken])
     return ins.rows[0]
   }
 
   async function resolveTargetAccount(client, ownerEmail, provider, providerMap = {}) {
-    const preferredName = providerMap?.[provider] || DEFAULT_PROVIDER_MAP[provider]
+    const fallbackMap = isDemoEmail(ownerEmail) ? DEMO_PROVIDER_MAP : {}
+    const preferredName = providerMap?.[provider] || fallbackMap[provider]
     if (preferredName) {
       const exact = await client.query(
         'SELECT id, client_id, name, account_group FROM accounts WHERE owner_email = $1 AND LOWER(name) = LOWER($2) LIMIT 1',
@@ -50,8 +57,17 @@ export function createAutoCaptureRouter(authenticateToken) {
       if (exact.rows.length > 0) return exact.rows[0]
     }
 
+    // Check if account name directly mentions provider (e.g. user added "Rekening BCA")
+    if (provider && provider !== 'Lainnya') {
+      const byName = await client.query(
+        'SELECT id, client_id, name, account_group FROM accounts WHERE owner_email = $1 AND LOWER(name) LIKE $2 ORDER BY created_at ASC LIMIT 1',
+        [ownerEmail, `%${provider.toLowerCase()}%`]
+      )
+      if (byName.rows.length > 0) return byName.rows[0]
+    }
+
     // Fallback by provider type (ewallet vs bank)
-    const isEwallet = ['GoPay', 'OVO', 'DANA', 'ShopeePay', 'LinkAja', 'QRIS'].includes(provider)
+    const isEwallet = EWALLET_PROVIDERS.has(provider)
     const groupRes = await client.query(
       'SELECT id, client_id, name, account_group FROM accounts WHERE owner_email = $1 AND LOWER(account_group) = $2 ORDER BY created_at ASC LIMIT 1',
       [ownerEmail, isEwallet ? 'ewallet' : 'bank']
@@ -132,7 +148,7 @@ export function createAutoCaptureRouter(authenticateToken) {
         settings: {
           autoPostEnabled: Boolean(settings.auto_post_enabled),
           minConfidence: Number(settings.min_confidence || 0.7),
-          providerAccountMap: settings.provider_account_map || DEFAULT_PROVIDER_MAP,
+          providerAccountMap: settings.provider_account_map || (isDemoEmail(ownerEmail) ? DEMO_PROVIDER_MAP : {}),
           webhookToken: settings.webhook_token
         },
         stats: statsRes.rows[0] || { pending_count: 0, posted_count: 0, auto_income: 0, auto_expense: 0 },

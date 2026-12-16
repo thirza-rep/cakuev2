@@ -49,9 +49,19 @@
         </div>
 
         <!-- Error Message Banner -->
-        <div v-if="errorMessage" class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-start gap-2">
-          <Icon name="alert-circle" custom-class="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{{ errorMessage }}</span>
+        <div v-if="errorMessage" class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs space-y-2">
+          <div class="flex items-start gap-2">
+            <Icon name="alert-circle" custom-class="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{{ errorMessage }}</span>
+          </div>
+          <button
+            v-if="isNativeWebViewError"
+            type="button"
+            @click="openInSystemBrowser"
+            class="w-full py-2 px-3 rounded-lg bg-white border border-rose-300 text-rose-800 hover:bg-rose-100/60 font-bold text-[11px] cursor-pointer transition-colors"
+          >
+            Buka cakue.codevits.site di Browser Chrome
+          </button>
         </div>
 
         <!-- Form Email & Password -->
@@ -240,11 +250,11 @@
     <!-- Forgot Password Modal -->
     <ForgotPasswordModal :show="showForgotModal" @close="showForgotModal = false" />
 
-    <!-- Google Credential Setup Modal -->
+    <!-- Google Credential Setup Modal (User Explicitly Chooses Personal vs Business) -->
     <GoogleCredentialModal 
       :is-open="showCredentialModal"
       :google-data="pendingGoogleData"
-      account-type="business"
+      account-type=""
       @close="showCredentialModal = false"
       @success="showCredentialModal = false"
     />
@@ -272,6 +282,7 @@ const isGoogleLoading = ref(false)
 const showForgotModal = ref(false)
 const showCredentialModal = ref(false)
 const pendingGoogleData = ref(null)
+const isNativeWebViewError = ref(false)
 const showOriginModal = ref(false)
 const showServerConfig = ref(false)
 const currentServerUrl = ref('')
@@ -292,12 +303,13 @@ onMounted(async () => {
 
 async function handleGoogleLogin() {
   errorMessage.value = ''
+  isNativeWebViewError.value = false
   isGoogleLoading.value = true
   try {
     const res = await authStore.loginWithGoogle(null, { 
-      accountTypeTarget: 'business', 
+      accountTypeTarget: null,
       roleTarget: 'owner',
-      branchIdTarget: 'jogja-1'
+      branchIdTarget: null
     })
     if (res.success) {
       if (res.is_new) {
@@ -306,6 +318,7 @@ async function handleGoogleLogin() {
       }
     } else {
       if (res.isNativeWebView) {
+        isNativeWebViewError.value = true
         errorMessage.value = res.message
       } else if (res.needsOriginWhitelist) {
         showOriginModal.value = true
@@ -318,6 +331,10 @@ async function handleGoogleLogin() {
   } finally {
     isGoogleLoading.value = false
   }
+}
+
+function openInSystemBrowser() {
+  window.open('https://cakue.codevits.site', '_blank', 'noopener,noreferrer')
 }
 
 async function copyOrigin(text) {

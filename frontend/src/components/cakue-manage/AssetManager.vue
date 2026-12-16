@@ -756,7 +756,7 @@ const estimatedMonthlyDepreciation = computed(() => {
 function openAddModal() {
   isEditing.value = false
   currentAssetId.value = null
-  const defaultBranch = authStore.branches.length > 0 ? authStore.branches[0].name : 'Cabang Jakarta Selatan'
+  const defaultBranch = authStore.branches.length > 0 ? authStore.branches[0].name : 'Outlet Utama'
   form.value = {
     name: '',
     category: 'Mesin & Peralatan',

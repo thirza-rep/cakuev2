@@ -20,6 +20,8 @@ export async function ensureSchema() {
       ALTER TABLE branches ADD COLUMN IF NOT EXISTS manager_name VARCHAR(100);
       ALTER TABLE branches ADD COLUMN IF NOT EXISTS operating_hours VARCHAR(60);
 
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS company_name VARCHAR(150);
+
       ALTER TABLE accounts ALTER COLUMN id TYPE VARCHAR(150);
       ALTER TABLE journal_lines ALTER COLUMN account_id TYPE VARCHAR(150);
       ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_email VARCHAR(150);

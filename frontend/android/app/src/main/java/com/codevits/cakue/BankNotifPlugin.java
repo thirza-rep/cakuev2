@@ -1,12 +1,19 @@
 package com.codevits.cakue;
 
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -19,6 +26,7 @@ import org.json.JSONObject;
 public class BankNotifPlugin extends Plugin {
 
     private static BankNotifPlugin instance = null;
+    private static final String TEST_CHANNEL_ID = "cakue_bank_test";
 
     @Override
     public void load() {
@@ -65,6 +73,11 @@ public class BankNotifPlugin extends Plugin {
         res.put("enabled", prefs.getBoolean("enabled", false));
         res.put("pendingCount", pendingCount);
         res.put("androidSdk", Build.VERSION.SDK_INT);
+        res.put("lastCapturedAt", prefs.getLong("lastCapturedAt", 0L));
+        res.put("lastPackage", prefs.getString("lastPackage", ""));
+        res.put("lastTitle", prefs.getString("lastTitle", ""));
+        res.put("lastPostStatus", prefs.getString("lastPostStatus", ""));
+        res.put("lastError", prefs.getString("lastError", ""));
         call.resolve(res);
     }
 
@@ -99,6 +112,71 @@ public class BankNotifPlugin extends Plugin {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         getContext().startActivity(intent);
         call.resolve();
+    }
+
+    @PluginMethod
+    public void triggerTestNotification(PluginCall call) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= 33) {
+            int perm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS);
+            if (perm != PackageManager.PERMISSION_GRANTED) {
+                if (getActivity() != null) {
+                    ActivityCompat.requestPermissions(getActivity(), new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4401);
+                }
+                JSObject res = new JSObject();
+                res.put("success", false);
+                res.put("needsPermission", true);
+                res.put("message", "Izinkan notifikasi untuk CAKUE terlebih dahulu, lalu ketuk tombol tes sekali lagi.");
+                call.resolve(res);
+                return;
+            }
+        }
+
+        if (!isListenerGranted()) {
+            JSObject res = new JSObject();
+            res.put("success", false);
+            res.put("message", "Izin Akses Notifikasi (Notification Listener) belum aktif. Aktifkan CAKUE Auto-Rekap Mutasi terlebih dahulu.");
+            call.resolve(res);
+            return;
+        }
+
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(
+                    TEST_CHANNEL_ID,
+                    "Uji Notifikasi Auto-Rekap Bank",
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+                nm.createNotificationChannel(ch);
+            }
+
+            String amountSample = call.getString("amount", "75.000");
+            String bodyText = call.getString("text", "Pembayaran QRIS GoBiz diterima sebesar Rp " + amountSample + " dari Pelanggan Uji HP");
+            Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(ctx, TEST_CHANNEL_ID)
+                : new Notification.Builder(ctx);
+
+            Notification notif = builder
+                .setSmallIcon(ctx.getApplicationInfo().icon)
+                .setContentTitle("[CAKUE TEST] GoBiz QRIS")
+                .setContentText(bodyText)
+                .setAutoCancel(true)
+                .build();
+
+            int notifId = (int) (System.currentTimeMillis() % 100000);
+            nm.notify(notifId, notif);
+
+            JSObject res = new JSObject();
+            res.put("success", true);
+            res.put("message", "Notifikasi OS asli dikirim! Tunggu 1-2 detik untuk ditangkap Listener.");
+            call.resolve(res);
+        } catch (Exception e) {
+            JSObject res = new JSObject();
+            res.put("success", false);
+            res.put("message", "Gagal memicu notifikasi OS: " + e.getMessage());
+            call.resolve(res);
+        }
     }
 
     @PluginMethod

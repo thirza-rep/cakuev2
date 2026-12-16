@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(100) UNIQUE NOT NULL,
     name VARCHAR(100) NOT NULL,
     phone VARCHAR(30),
+    company_name VARCHAR(150),
     phone_verified BOOLEAN DEFAULT TRUE,
     otp_code VARCHAR(10),
     otp_expires_at TIMESTAMP,

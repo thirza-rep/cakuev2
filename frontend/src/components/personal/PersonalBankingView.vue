@@ -339,7 +339,7 @@ const modalType = ref('expense')
 const formAmount = ref('')
 const formDesc = ref('')
 const formCategory = ref('Makan & Minum')
-const formAccount = ref('BCA Prioritas')
+const formAccount = ref(financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)')
 
 const filteredList = computed(() => {
   if (filterType.value === 'income') return financeStore.transactions.filter(t => t.type === 'income')
