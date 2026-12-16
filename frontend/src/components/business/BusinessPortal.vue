@@ -75,92 +75,6 @@
 
       <!-- Navigation Menu Links -->
       <div class="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        <!-- WIDGET KHUSUS: MANAJEMEN CABANG DI SIDEBAR -->
-        <div v-if="authStore.canAccess('branches')" class="mb-3">
-          <!-- Expanded Mode: Card Interaktif Manajemen Cabang -->
-          <div v-if="!isSidebarCollapsed" class="p-3 bg-slate-100/90 border border-slate-200/90 rounded-2xl space-y-2.5 shadow-2xs">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1.5 text-xs font-black text-slate-800">
-                <Icon name="building" custom-class="w-4 h-4 text-emerald-700" />
-                <span>Manajemen Cabang</span>
-              </div>
-              <span 
-                :class="[
-                  'text-[10px] font-bold px-2 py-0.5 rounded-full border',
-                  currentBranchStatus === 'open' 
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
-                    : 'bg-rose-50 text-rose-800 border-rose-200'
-                ]"
-              >
-                {{ currentBranchStatus === 'open' ? '🟢 Buka' : '🔴 Tutup' }}
-              </span>
-            </div>
-
-            <!-- Dropdown Pilihan Cabang Cepat -->
-            <div>
-              <div class="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500 mb-1">
-                <span>Cabang Aktif</span>
-                <span class="text-emerald-700 font-mono font-bold">{{ authStore.branches.length }} Cabang</span>
-              </div>
-              <select 
-                v-model="authStore.businessUser.currentBranch"
-                :disabled="!authStore.currentRoleConfig.canSwitchBranch"
-                @change="authStore.setBranch(authStore.businessUser.currentBranch)"
-                class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-600 disabled:opacity-75 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
-              >
-                <option v-for="b in authStore.branches" :key="b.id" :value="b.name">
-                  {{ b.status === 'open' ? '🟢' : '🔴' }} {{ b.name }}
-                </option>
-              </select>
-            </div>
-
-            <!-- Tombol Aksi: Buka Manajemen Cabang & Buka Cabang Baru -->
-            <div class="flex items-center gap-1.5 pt-0.5">
-              <button 
-                @click="activeTab = 'branches'; isMobileSidebarOpen = false"
-                type="button"
-                :class="[
-                  'flex-1 py-1.5 px-2 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1 cursor-pointer shadow-2xs',
-                  activeTab === 'branches' 
-                    ? 'bg-emerald-700 text-white shadow-emerald-700/20' 
-                    : 'bg-white hover:bg-slate-200/80 text-slate-800 border border-slate-300'
-                ]"
-                title="Buka Pusat Manajemen Cabang"
-              >
-                <Icon name="building" custom-class="w-3.5 h-3.5" :class="activeTab === 'branches' ? 'text-white' : 'text-emerald-700'" />
-                <span>Kelola</span>
-              </button>
-
-              <button 
-                v-if="authStore.isOwner"
-                @click="triggerAddBranchFromSidebar"
-                type="button"
-                class="py-1.5 px-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-1 cursor-pointer shadow-2xs"
-                title="Buka Form Tambah Cabang Baru"
-              >
-                <Icon name="plus" custom-class="w-3.5 h-3.5 text-white" />
-                <span>Cabang</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Collapsed Mode: Icon Button Cepat dengan Tooltip -->
-          <div v-else class="flex justify-center mb-3">
-            <button
-              @click="activeTab = 'branches'"
-              type="button"
-              class="w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer group relative shadow-2xs"
-              :class="activeTab === 'branches' ? 'bg-emerald-700 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'"
-              title="Manajemen Cabang"
-            >
-              <Icon name="building" custom-class="w-5 h-5" :class="activeTab === 'branches' ? 'text-white' : 'text-emerald-700'" />
-              <span class="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg shadow-lg whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
-                Manajemen Cabang ({{ authStore.branches.length }})
-              </span>
-            </button>
-          </div>
-        </div>
-
         <!-- Main Section -->
         <div>
           <div v-if="!isSidebarCollapsed" class="px-3 pb-2 text-[10px] font-mono font-extrabold text-slate-400 uppercase tracking-wider">
@@ -694,343 +608,14 @@
           </div>
         </div>
 
-        <!-- TAB 1: EXECUTIVE DASHBOARD (SaaS Business Metrics) -->
-        <div v-else-if="activeTab === 'dashboard'" class="space-y-6">
-          <!-- 4 KPI Cards with Drilldown Audit Click Handlers & Clean Light Mode Aesthetics -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
-            <!-- 1. Omset -->
-            <div 
-              @click="openAuditModal('income')"
-              role="button"
-              tabindex="0"
-              class="saas-card p-4 sm:p-5 lg:p-6 space-y-2.5 cursor-pointer group hover:border-emerald-500 hover:shadow-md transition-all active:scale-[0.99] relative overflow-hidden min-w-0"
-              title="Klik untuk melihat Audit Detail Omset Riil"
-            >
-              <div class="flex items-center justify-between text-slate-500 text-xs sm:text-sm font-bold gap-2">
-                <span class="group-hover:text-emerald-700 transition-colors truncate">Total Omset Bisnis</span>
-                <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 group-hover:bg-emerald-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="income" custom-class="w-4 h-4" />
-                </div>
-              </div>
-              <div class="text-xl sm:text-2xl xl:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums whitespace-nowrap overflow-hidden text-ellipsis group-hover:text-emerald-800 transition-colors">
-                Rp {{ formatNumber(financeStore.totalIncome) }}
-              </div>
-              <div class="flex items-center justify-between pt-1 gap-2 min-w-0">
-                <div class="text-xs text-emerald-700 font-semibold flex items-center gap-1 truncate">
-                  <Icon name="check" custom-class="w-3.5 h-3.5 shrink-0" />
-                  <span class="truncate">Arus Kas Masuk Riil</span>
-                </div>
-                <span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0 group-hover:bg-emerald-600 group-hover:text-white transition-all flex items-center gap-0.5">
-                  Audit →
-                </span>
-              </div>
-            </div>
-
-            <!-- 2. Beban & HPP -->
-            <div 
-              @click="openAuditModal('expense')"
-              role="button"
-              tabindex="0"
-              class="saas-card p-4 sm:p-5 lg:p-6 space-y-2.5 cursor-pointer group hover:border-rose-400 hover:shadow-md transition-all active:scale-[0.99] relative overflow-hidden min-w-0"
-              title="Klik untuk melihat Audit Detail Beban & HPP"
-            >
-              <div class="flex items-center justify-between text-slate-500 text-xs sm:text-sm font-bold gap-2">
-                <span class="group-hover:text-rose-700 transition-colors truncate">Beban Operasional & HPP</span>
-                <div class="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 group-hover:bg-rose-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="expense" custom-class="w-4 h-4" />
-                </div>
-              </div>
-              <div class="text-xl sm:text-2xl xl:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums whitespace-nowrap overflow-hidden text-ellipsis group-hover:text-rose-800 transition-colors">
-                Rp {{ formatNumber(financeStore.totalExpense) }}
-              </div>
-              <div class="flex items-center justify-between pt-1 gap-2 min-w-0">
-                <div class="text-xs text-slate-500 font-medium truncate">
-                  Bahan baku & operasional
-                </div>
-                <span class="text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200 shrink-0 group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-600 transition-all flex items-center gap-0.5">
-                  Audit →
-                </span>
-              </div>
-            </div>
-
-            <!-- 3. Laba Bersih -->
-            <div 
-              @click="openAuditModal('net_profit')"
-              role="button"
-              tabindex="0"
-              class="saas-card p-4 sm:p-5 lg:p-6 space-y-2.5 cursor-pointer group hover:border-teal-500 hover:shadow-md transition-all active:scale-[0.99] relative overflow-hidden min-w-0"
-              title="Klik untuk melihat Audit Laba Rugi (P&L Akuntan)"
-            >
-              <div class="flex items-center justify-between text-slate-500 text-xs sm:text-sm font-bold gap-2">
-                <span class="group-hover:text-teal-700 transition-colors truncate">Laba Bersih (Surplus)</span>
-                <div class="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 group-hover:bg-teal-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="chart" custom-class="w-4 h-4" />
-                </div>
-              </div>
-              <div class="text-xl sm:text-2xl xl:text-3xl font-extrabold text-emerald-700 tracking-tight tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
-                Rp {{ formatNumber(financeStore.netSavings) }}
-              </div>
-              <div class="flex items-center justify-between pt-1 gap-2 min-w-0">
-                <div class="text-xs text-teal-700 font-semibold truncate">
-                  Net Margin {{ financeStore.totalIncome > 0 ? ((financeStore.netSavings / financeStore.totalIncome) * 100).toFixed(1) + '%' : '0.0%' }}
-                </div>
-                <span class="text-[11px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200 shrink-0 group-hover:bg-teal-600 group-hover:text-white transition-all flex items-center gap-0.5">
-                  P&L →
-                </span>
-              </div>
-            </div>
-
-            <!-- 4. Total Aset Tetap -->
-            <div 
-              @click="openAuditModal('assets')"
-              role="button"
-              tabindex="0"
-              class="saas-card p-4 sm:p-5 lg:p-6 space-y-2.5 cursor-pointer group hover:border-sky-500 hover:shadow-md transition-all active:scale-[0.99] relative overflow-hidden min-w-0"
-              title="Klik untuk melihat Audit Buku Aset & Depresiasi"
-            >
-              <div class="flex items-center justify-between text-slate-500 text-xs sm:text-sm font-bold gap-2">
-                <span class="group-hover:text-sky-700 transition-colors truncate">Total Aset Tetap</span>
-                <div class="w-8 h-8 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0 group-hover:bg-sky-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="building" custom-class="w-4 h-4" />
-                </div>
-              </div>
-              <div class="text-xl sm:text-2xl xl:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums whitespace-nowrap overflow-hidden text-ellipsis group-hover:text-sky-900 transition-colors">
-                Rp {{ formatNumber(totalAssetsBookValue) }}
-              </div>
-              <div class="flex items-center justify-between pt-1 gap-2 min-w-0">
-                <div class="text-xs text-slate-500 font-medium truncate">
-                  Nilai buku depresiasi
-                </div>
-                <span class="text-[11px] font-bold text-sky-800 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200 shrink-0 group-hover:bg-sky-600 group-hover:text-white transition-all flex items-center gap-0.5">
-                  Aset →
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <!-- SECTION KHUSUS: KOLOM ALOKASI DANA RISET & PENGEMBANGAN (R&D) USAHA -->
-          <div class="saas-card p-4 sm:p-6 lg:p-7 space-y-4 sm:space-y-5 bg-gradient-to-br from-white via-white to-indigo-50/30 border border-slate-200 shadow-xs">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 pb-4 border-b border-slate-100">
-              <div class="flex items-center gap-3">
-                <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center justify-center shrink-0 shadow-xs">
-                  <Icon name="chart" custom-class="w-5 h-5 text-indigo-700" />
-                </div>
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h3 class="text-sm sm:text-base lg:text-lg font-black tracking-tight text-slate-900">Kolom Alokasi Riset & Pengembangan (R&D) Usaha</h3>
-                    <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-200 uppercase tracking-wider shrink-0">
-                      Alokasi 15% Laba
-                    </span>
-                  </div>
-                  <p class="text-xs text-slate-500 mt-0.5">
-                    Dana inovasi disisihkan langsung dari surplus laba riil untuk penghematan HPP, daya tahan produk & ekspansi cabang
-                  </p>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                <button 
-                  @click="openAuditModal('net_profit')"
-                  type="button"
-                  class="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition-all cursor-pointer border border-indigo-200 shadow-2xs"
-                >
-                  <span>Audit Laba Rugi</span>
-                  <Icon name="chevron-right" custom-class="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <!-- 3 Pilar Finansial R&D -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-              <div class="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-1 min-w-0">
-                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">Total Alokasi R&D (15%)</div>
-                <div class="text-lg sm:text-xl xl:text-2xl font-black text-indigo-800 tracking-tight tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
-                  Rp {{ formatNumber(rdAllocationTotal) }}
-                </div>
-                <div class="text-[11px] text-slate-500 truncate">Dari surplus laba bersih kas</div>
-              </div>
-
-              <div class="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-1 min-w-0">
-                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">Realisasi Belanja Riset</div>
-                <div class="text-lg sm:text-xl xl:text-2xl font-black text-slate-800 tracking-tight tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
-                  Rp {{ formatNumber(rdRealizationTotal) }}
-                </div>
-                <div class="text-[11px] text-emerald-700 font-semibold truncate">
-                  {{ rdProjects.length > 0 ? `Terserap pada ${rdProjects.length} proyek` : '0 proyek aktif' }}
-                </div>
-              </div>
-
-              <div class="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-1 min-w-0">
-                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">Sisa Saldo Kas R&D</div>
-                <div class="text-lg sm:text-xl xl:text-2xl font-black text-emerald-700 tracking-tight tabular-nums whitespace-nowrap overflow-hidden text-ellipsis">
-                  Rp {{ formatNumber(rdRemainingBudget) }}
-                </div>
-                <div class="text-[11px] text-emerald-600 font-semibold truncate">Cadangan likuid siap pakai</div>
-              </div>
-            </div>
-
-            <!-- Kartu Proyek Inovasi R&D Aktif -->
-            <div class="space-y-3 pt-1">
-              <div class="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Portofolio Proyek Riset Aktif (Inovasi Produk & Proses)
-              </div>
-              <div v-if="rdProjects.length > 0" class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
-                <div 
-                  v-for="proj in rdProjects" 
-                  :key="proj.id"
-                  class="p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-3 flex flex-col justify-between hover:border-indigo-400 hover:shadow-xs transition-all"
-                >
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 border border-slate-200">
-                        {{ proj.code }}
-                      </span>
-                      <span :class="['text-[10px] font-bold px-2 py-0.5 rounded-full border', proj.badgeColor]">
-                        {{ proj.focus }}
-                      </span>
-                    </div>
-                    <h4 class="font-bold text-xs sm:text-sm text-slate-900 leading-snug">{{ proj.title }}</h4>
-                    <p class="text-[11px] text-slate-500 leading-relaxed">{{ proj.target }}</p>
-                  </div>
-
-                  <div class="space-y-2 pt-2 border-t border-slate-100">
-                    <div class="flex items-center justify-between text-xs gap-2">
-                      <span class="text-slate-500 font-medium">Realisasi Dana</span>
-                      <span class="font-extrabold text-slate-900 tabular-nums whitespace-nowrap">Rp {{ formatNumber(proj.realization) }} / {{ formatNumber(proj.budget) }}</span>
-                    </div>
-                    <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                      <div class="h-full bg-indigo-600 rounded-full transition-all duration-500" :style="{ width: `${proj.progress}%` }"></div>
-                    </div>
-                    <div class="flex items-center justify-between text-[11px]">
-                      <span class="text-slate-500">Progres Inovasi: <strong class="text-slate-800 tabular-nums">{{ proj.progress }}%</strong></span>
-                      <span class="font-bold text-indigo-700">{{ proj.status }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div v-else class="p-6 sm:p-8 rounded-2xl bg-white border border-slate-200 text-center space-y-2 shadow-2xs">
-                <div class="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 mx-auto flex items-center justify-center font-bold text-lg">
-                  💡
-                </div>
-                <div class="text-xs sm:text-sm font-extrabold text-slate-800">Portofolio R&D Bersih (0 Proyek Aktif)</div>
-                <p class="text-[11px] text-slate-500 max-w-md mx-auto">
-                  Akun Master Admin siap digunakan untuk mengalokasikan inovasi bahan baku, efisiensi HPP, dan standarisasi resep dari surplus laba usaha riil.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Section 2: Shortcut Cepat Operasional yang Sering Digunakan (Grid 4 Tombol Lega) -->
-          <div class="space-y-3">
-            <div class="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Shortcut Cepat Operasional
-            </div>
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <!-- Shortcut 1: Buka Kasir POS -->
-              <button 
-                v-if="authStore.canAccess('pos')"
-                @click="activeTab = 'pos'"
-                type="button"
-                class="saas-card p-3.5 sm:p-4 md:p-5 min-h-[96px] sm:min-h-[110px] rounded-2xl flex flex-col items-center justify-center text-center gap-2 sm:gap-2.5 hover:border-emerald-500 hover:shadow-md active:scale-[0.98] transition-all cursor-pointer group"
-              >
-                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 group-hover:bg-emerald-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="store" custom-class="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <div class="w-full">
-                  <div class="font-extrabold text-xs sm:text-sm md:text-base text-slate-900 group-hover:text-emerald-700 transition-colors truncate">Kasir POS Toko</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5 truncate hidden sm:block">Input order penjualan cepat</div>
-                </div>
-              </button>
-
-              <!-- Shortcut 2: Stok & Distribusi -->
-              <button 
-                v-if="authStore.canAccess('inventory')"
-                @click="activeTab = 'inventory'"
-                type="button"
-                class="saas-card p-3.5 sm:p-4 md:p-5 min-h-[96px] sm:min-h-[110px] rounded-2xl flex flex-col items-center justify-center text-center gap-2 sm:gap-2.5 hover:border-blue-500 hover:shadow-md active:scale-[0.98] transition-all cursor-pointer group"
-              >
-                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0 group-hover:bg-blue-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="box" custom-class="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <div class="w-full">
-                  <div class="font-extrabold text-xs sm:text-sm md:text-base text-slate-900 group-hover:text-blue-700 transition-colors truncate">Inventaris & Cabang</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5 truncate hidden sm:block">Matriks stok & surat jalan</div>
-                </div>
-              </button>
-
-              <!-- Shortcut 3: Statistik & Analisis -->
-              <button 
-                v-if="authStore.canAccess('analytics')"
-                @click="activeTab = 'analytics'"
-                type="button"
-                class="saas-card p-3.5 sm:p-4 md:p-5 min-h-[96px] sm:min-h-[110px] rounded-2xl flex flex-col items-center justify-center text-center gap-2 sm:gap-2.5 hover:border-teal-500 hover:shadow-md active:scale-[0.98] transition-all cursor-pointer group"
-              >
-                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 group-hover:bg-teal-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="chart" custom-class="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <div class="w-full">
-                  <div class="font-extrabold text-xs sm:text-sm md:text-base text-slate-900 group-hover:text-teal-700 transition-colors truncate">Statistik & Analisis</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5 truncate hidden sm:block">Grafik KPI & margin laba</div>
-                </div>
-              </button>
-
-              <!-- Shortcut 4: Jurnal Transaksi Kas -->
-              <button 
-                v-if="authStore.canAccess('journal')"
-                @click="activeTab = 'journal'"
-                type="button"
-                class="saas-card p-3.5 sm:p-4 md:p-5 min-h-[96px] sm:min-h-[110px] rounded-2xl flex flex-col items-center justify-center text-center gap-2 sm:gap-2.5 hover:border-purple-500 hover:shadow-md active:scale-[0.98] transition-all cursor-pointer group"
-              >
-                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0 group-hover:bg-purple-600 group-hover:text-white transition-all shadow-xs">
-                  <Icon name="receipt" custom-class="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <div class="w-full">
-                  <div class="font-extrabold text-xs sm:text-sm md:text-base text-slate-900 group-hover:text-purple-700 transition-colors truncate">Jurnal Transaksi Kas</div>
-                  <div class="text-[11px] text-slate-500 mt-0.5 truncate hidden sm:block">Buku jurnal & mutasi kas</div>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <!-- Section 3: Ringkasan Mini Aktivitas Kas (Hanya 3 Baris Ringkas) -->
-          <div class="saas-card p-4 sm:p-5 lg:p-6 space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 class="text-sm sm:text-base font-bold text-slate-900">Aktivitas Transaksi Kas Terkini</h3>
-                <p class="text-xs text-slate-500">Pratinjau mutasi terakhir di seluruh cabang</p>
-              </div>
-              <button 
-                v-if="authStore.canAccess('journal')"
-                @click="activeTab = 'journal'"
-                type="button"
-                class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 hover:text-emerald-950 transition-colors cursor-pointer"
-              >
-                <span>Buka Jurnal</span>
-                <Icon name="chevron-right" custom-class="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div class="divide-y divide-slate-100">
-              <div 
-                v-for="t in financeStore.transactions.slice(0, 3)" 
-                :key="t.id"
-                class="py-3 flex items-center justify-between gap-3 text-xs sm:text-sm"
-              >
-                <div class="flex items-center gap-3 min-w-0">
-                  <div :class="['w-9 h-9 rounded-xl flex items-center justify-center shrink-0', t.type === 'income' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700']">
-                    <Icon :name="t.type === 'income' ? 'income' : 'expense'" custom-class="w-4 h-4" />
-                  </div>
-                  <div class="min-w-0">
-                    <div class="font-bold text-slate-900 truncate">{{ t.desc }}</div>
-                    <div class="text-[11px] text-slate-500 truncate">{{ t.date }} • {{ t.category }}</div>
-                  </div>
-                </div>
-                <div :class="['font-extrabold tabular-nums tracking-tight text-xs sm:text-sm md:text-base text-right shrink-0 whitespace-nowrap', t.type === 'income' ? 'text-emerald-700' : 'text-slate-900']">
-                  {{ t.type === 'income' ? '+' : '-' }} Rp {{ formatNumber(t.amount) }}
-                </div>
-              </div>
-            </div>
-          </div>
+        <!-- TAB 1: EXECUTIVE DASHBOARD (Fokus Operasional UMKM Bebas Clutter) -->
+        <div v-else-if="activeTab === 'dashboard'">
+          <BusinessDashboardOverview
+            @navigate="activeTab = $event"
+            @open-audit="openAuditModal($event)"
+            @open-cash-entry="openCashEntryModal($event)"
+            @open-inventory-add="triggerAddProductFromDashboard"
+          />
         </div>
 
         <!-- TAB BARU: STATISTIK & ANALISIS USAHA (DEDICATED MODULE) -->
@@ -1077,40 +662,22 @@
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div class="saas-card p-6 space-y-4">
               <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 class="text-base font-bold text-slate-900">Breakdown Beban Operasional</h3>
-                <span class="text-xs text-slate-500">Persentase Biaya</span>
+                <h3 class="text-base font-bold text-slate-900">Breakdown Beban Operasional (Data Riil)</h3>
+                <span class="text-xs text-slate-500">Persentase Biaya Aktual</span>
               </div>
-              <div v-if="financeStore.totalExpense === 0" class="py-8 text-center text-slate-400 space-y-1">
+              <div v-if="expenseBreakdown.length === 0" class="py-8 text-center text-slate-400 space-y-1">
                 <Icon name="check" custom-class="w-8 h-8 mx-auto text-emerald-500" />
                 <div class="font-bold text-xs text-slate-700">Belum ada beban operasional (Rp 0)</div>
-                <div class="text-[11px] text-slate-400">Pencatatan biaya akan dikelompokkan otomatis saat transaksi dicatat.</div>
+                <div class="text-[11px] text-slate-400">Pencatatan biaya dikelompokkan otomatis berdasarkan kategori transaksi kas.</div>
               </div>
               <div v-else class="space-y-3.5">
-                <div>
+                <div v-for="cat in expenseBreakdown" :key="cat.name">
                   <div class="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span class="truncate pr-2">Bahan Baku Pokok (Tepung, Biji Kopi, Minyak)</span>
-                    <span class="font-mono tabular-nums shrink-0">54% (Rp {{ formatNumber(Math.round(financeStore.totalExpense * 0.54)) }})</span>
+                    <span class="truncate pr-2">{{ cat.name }}</span>
+                    <span class="font-mono tabular-nums shrink-0">{{ cat.percentage }}% (Rp {{ formatNumber(cat.amount) }})</span>
                   </div>
                   <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full bg-rose-500 rounded-full" style="width: 54%"></div>
-                  </div>
-                </div>
-                <div>
-                  <div class="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span class="truncate pr-2">Gaji & Insentif Karyawan</span>
-                    <span class="font-mono tabular-nums shrink-0">28% (Rp {{ formatNumber(Math.round(financeStore.totalExpense * 0.28)) }})</span>
-                  </div>
-                  <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full bg-amber-500 rounded-full" style="width: 28%"></div>
-                  </div>
-                </div>
-                <div>
-                  <div class="flex justify-between text-xs font-bold text-slate-700 mb-1">
-                    <span class="truncate pr-2">Utilitas, Listrik & Logistik</span>
-                    <span class="font-mono tabular-nums shrink-0">18% (Rp {{ formatNumber(Math.round(financeStore.totalExpense * 0.18)) }})</span>
-                  </div>
-                  <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full bg-blue-500 rounded-full" style="width: 18%"></div>
+                    <div :class="['h-full rounded-full transition-all duration-500', cat.color]" :style="{ width: `${cat.percentage}%` }"></div>
                   </div>
                 </div>
               </div>
@@ -1119,26 +686,33 @@
             <!-- Performa Kas per Cabang -->
             <div class="saas-card p-6 space-y-4">
               <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 class="text-base font-bold text-slate-900">Performa Kontribusi Omset Cabang</h3>
-                <span class="text-xs text-slate-500">{{ authStore.branches.length }} Titik Lokasi</span>
+                <h3 class="text-base font-bold text-slate-900">Outlet & Alokasi Cadangan R&D (15%)</h3>
+                <span class="text-xs text-slate-500">{{ authStore.branches.length }} Lokasi</span>
               </div>
-              <div class="space-y-3.5">
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <div class="text-[10px] font-bold uppercase text-slate-400">Alokasi R&D (15% Laba)</div>
+                  <div class="font-mono font-black text-emerald-800 text-sm mt-0.5">Rp {{ formatNumber(rdAllocationTotal) }}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] font-bold uppercase text-slate-400">Sisa Saldo R&D</div>
+                  <div class="font-mono font-black text-slate-900 text-sm mt-0.5">Rp {{ formatNumber(rdRemainingBudget) }}</div>
+                </div>
+              </div>
+              <div class="space-y-2.5">
                 <div v-for="(b, idx) in authStore.branches" :key="b.id" class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
-                  <div class="flex items-center gap-2.5">
-                    <div class="w-7 h-7 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center font-mono font-bold text-xs">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-7 h-7 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center font-mono font-bold text-xs shrink-0">
                       {{ idx + 1 }}
                     </div>
-                    <div>
-                      <div class="text-xs sm:text-sm font-bold text-slate-900">{{ b.name }}</div>
+                    <div class="min-w-0">
+                      <div class="text-xs sm:text-sm font-bold text-slate-900 truncate">{{ b.name }}</div>
                       <div class="text-[10px] text-slate-500">{{ b.type === 'warehouse' ? 'Gudang Distribusi' : 'Outlet Penjualan' }}</div>
                     </div>
                   </div>
-                  <div class="text-right">
-                    <div class="font-mono font-bold text-xs sm:text-sm text-slate-900">
-                      {{ b.type === 'warehouse' ? 'Stok Hub' : 'Aktif Transaksi' }}
-                    </div>
-                    <span class="text-[10px] font-bold text-emerald-700">Normal</span>
-                  </div>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0" :class="b.status === 'open' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'">
+                    {{ b.status === 'open' ? 'Buka' : 'Tutup' }}
+                  </span>
                 </div>
               </div>
             </div>
@@ -1333,20 +907,27 @@
           </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+        <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl text-xs font-bold">
           <button
             @click="cashEntryForm.type = 'expense'"
             type="button"
             :class="['py-2 rounded-lg transition-all cursor-pointer', cashEntryForm.type === 'expense' ? 'bg-white text-rose-700 shadow-2xs' : 'text-slate-600']"
           >
-            Kas Keluar (Beban)
+            Kas Keluar
           </button>
           <button
             @click="cashEntryForm.type = 'income'"
             type="button"
             :class="['py-2 rounded-lg transition-all cursor-pointer', cashEntryForm.type === 'income' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600']"
           >
-            Kas Masuk (Pendapatan)
+            Kas Masuk
+          </button>
+          <button
+            @click="cashEntryForm.type = 'transfer'"
+            type="button"
+            :class="['py-2 rounded-lg transition-all cursor-pointer', cashEntryForm.type === 'transfer' ? 'bg-white text-sky-700 shadow-2xs' : 'text-slate-600']"
+          >
+            Pindah Saldo
           </button>
         </div>
 
@@ -1363,18 +944,37 @@
             />
           </div>
 
+          <div v-if="cashEntryForm.type === 'transfer'" class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Dari Rekening</label>
+              <select v-model="cashEntryForm.fromAccount" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white">
+                <option v-for="acc in financeStore.accounts" :key="acc.id" :value="acc.name">
+                  {{ acc.name }} (Rp {{ formatNumber(acc.balance) }})
+                </option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Ke Rekening</label>
+              <select v-model="cashEntryForm.toAccount" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white">
+                <option v-for="acc in financeStore.accounts" :key="acc.id" :value="acc.name">
+                  {{ acc.name }}
+                </option>
+              </select>
+            </div>
+          </div>
+
           <div>
-            <label class="block font-bold text-slate-700 mb-1">Keterangan Transaksi</label>
+            <label class="block font-bold text-slate-700 mb-1">{{ cashEntryForm.type === 'transfer' ? 'Catatan Transfer' : 'Keterangan Transaksi' }}</label>
             <input
               v-model="cashEntryForm.desc"
               type="text"
-              required
-              placeholder="Misal: Beli Galon Air & Listrik / Modal Awal"
+              :required="cashEntryForm.type !== 'transfer'"
+              :placeholder="cashEntryForm.type === 'transfer' ? 'Misal: Setor Tunai Kasir ke Bank' : 'Misal: Beli Galon Air & Listrik / Modal Awal'"
               class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white"
             />
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div v-if="cashEntryForm.type !== 'transfer'" class="grid grid-cols-2 gap-3">
             <div>
               <label class="block font-bold text-slate-700 mb-1">Kategori</label>
               <select v-model="cashEntryForm.category" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white">
@@ -1406,10 +1006,10 @@
             <button @click="showCashEntryModal = false" type="button" class="px-4 py-2 text-slate-500 hover:text-slate-800 font-bold cursor-pointer">Batal</button>
             <button
               type="submit"
-              :disabled="!cashEntryForm.amount || cashEntryForm.amount <= 0 || !cashEntryForm.desc.trim()"
+              :disabled="!cashEntryForm.amount || cashEntryForm.amount <= 0 || (cashEntryForm.type !== 'transfer' && !cashEntryForm.desc.trim()) || (cashEntryForm.type === 'transfer' && cashEntryForm.fromAccount === cashEntryForm.toAccount)"
               class="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white font-bold cursor-pointer"
             >
-              Simpan ke Jurnal
+              {{ cashEntryForm.type === 'transfer' ? 'Eksekusi Pindah Saldo' : 'Simpan ke Jurnal' }}
             </button>
           </div>
         </form>
@@ -1698,7 +1298,7 @@
                   <!-- Laba Kotor -->
                   <tr class="bg-slate-100/60 font-extrabold border-t border-b border-slate-200">
                     <td class="py-2.5 px-4 text-slate-900">= Laba Kotor Usaha (Gross Profit)</td>
-                    <td class="py-2.5 px-4 text-slate-600">Margin Kotor: 38.4%</td>
+                    <td class="py-2.5 px-4 text-slate-600">Margin Kotor: {{ grossMarginPercent }}</td>
                     <td class="py-2.5 px-4 text-right text-slate-400">—</td>
                     <td class="py-2.5 px-4 text-right text-slate-900">Rp {{ formatNumber(grossProfit) }}</td>
                   </tr>
@@ -1722,7 +1322,7 @@
                   <!-- Laba Operasional Bersih -->
                   <tr class="bg-teal-50/40 font-extrabold border-t border-b border-teal-200">
                     <td class="py-2.5 px-4 text-teal-950">= Laba Bersih Operasional (Surplus)</td>
-                    <td class="py-2.5 px-4 text-teal-800">Net Margin: 39.9%</td>
+                    <td class="py-2.5 px-4 text-teal-800">Net Margin: {{ netMarginPercent }}</td>
                     <td class="py-2.5 px-4 text-right text-slate-400">—</td>
                     <td class="py-2.5 px-4 text-right text-teal-800">Rp {{ formatNumber(financeStore.netSavings) }}</td>
                   </tr>
@@ -1951,7 +1551,7 @@
                 </tr>
                 <tr class="bg-slate-50 font-bold">
                   <td class="py-2 px-3 border-r border-slate-200">Laba Kotor Usaha (Gross Profit)</td>
-                  <td class="py-2 px-3 border-r border-slate-200 text-slate-600">Gross Margin: 38.4%</td>
+                  <td class="py-2 px-3 border-r border-slate-200 text-slate-600">Gross Margin: {{ grossMarginPercent }}</td>
                   <td class="py-2 px-3 text-right text-slate-900">Rp {{ formatNumber(grossProfit) }}</td>
                 </tr>
                 <tr>
@@ -1966,7 +1566,7 @@
                 </tr>
                 <tr class="bg-teal-50 font-bold">
                   <td class="py-2 px-3 border-r border-slate-200 text-teal-950">Laba Bersih Operasional (Surplus Kas)</td>
-                  <td class="py-2 px-3 border-r border-slate-200 text-teal-800">Net Profit Margin: 39.9%</td>
+                  <td class="py-2 px-3 border-r border-slate-200 text-teal-800">Net Profit Margin: {{ netMarginPercent }}</td>
                   <td class="py-2 px-3 text-right text-teal-900 font-extrabold">Rp {{ formatNumber(financeStore.netSavings) }}</td>
                 </tr>
                 <tr class="bg-indigo-50/50">
@@ -2126,6 +1726,7 @@ import AppSettingsView from '../settings/AppSettingsView.vue'
 import AboutModal from '../about/AboutModal.vue'
 import AutoRecapView from '../finance/AutoRecapView.vue'
 import DatabaseInspectorView from '../common/DatabaseInspectorView.vue'
+import BusinessDashboardOverview from './BusinessDashboardOverview.vue'
 
 defineEmits(['toggle-ai'])
 
@@ -2282,15 +1883,16 @@ const shouldTriggerAddBranch = ref(false)
 const shouldTriggerAddAsset = ref(false)
 const shouldTriggerRunDepreciation = ref(false)
 
-const currentBranchStatus = computed(() => {
-  const b = authStore.branches.find(item => item.name === authStore.businessUser.currentBranch)
-  return b ? b.status : 'open'
-})
-
 function triggerAddBranchFromSidebar() {
   activeTab.value = 'branches'
   isMobileSidebarOpen.value = false
   shouldTriggerAddBranch.value = true
+}
+
+function triggerAddProductFromDashboard() {
+  activeTab.value = 'inventory'
+  inventoryActiveSubTab.value = 'saldo'
+  inventoryTriggeredAction.value = { action: 'action-product', ts: Date.now() }
 }
 
 const totalAssetsBookValue = computed(() => {
@@ -2317,7 +1919,9 @@ const cashEntryForm = ref({
   amount: null,
   desc: '',
   category: 'Operasional',
-  account: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)'
+  account: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)',
+  fromAccount: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)',
+  toAccount: financeStore.accounts[1]?.name || financeStore.accounts[0]?.name || 'Bank Operasional'
 })
 
 function openCashEntryModal(type = 'expense') {
@@ -2326,13 +1930,27 @@ function openCashEntryModal(type = 'expense') {
     amount: null,
     desc: '',
     category: type === 'income' ? 'Penjualan / Omset' : 'Operasional',
-    account: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)'
+    account: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)',
+    fromAccount: financeStore.accounts[0]?.name || 'Dompet Tunai (Kas Utama)',
+    toAccount: financeStore.accounts[1]?.name || financeStore.accounts[0]?.name || 'Bank Operasional'
   }
   showCashEntryModal.value = true
 }
 
 function submitBusinessCashEntry() {
-  if (!cashEntryForm.value.amount || cashEntryForm.value.amount <= 0 || !cashEntryForm.value.desc.trim()) return
+  if (!cashEntryForm.value.amount || cashEntryForm.value.amount <= 0) return
+  if (cashEntryForm.value.type === 'transfer') {
+    if (cashEntryForm.value.fromAccount === cashEntryForm.value.toAccount) return
+    financeStore.transferFunds({
+      fromAccount: cashEntryForm.value.fromAccount,
+      toAccount: cashEntryForm.value.toAccount,
+      amount: Number(cashEntryForm.value.amount),
+      note: cashEntryForm.value.desc.trim() || 'Pindah Saldo Kas Usaha'
+    })
+    showCashEntryModal.value = false
+    return
+  }
+  if (!cashEntryForm.value.desc.trim()) return
   financeStore.addTransaction({
     type: cashEntryForm.value.type,
     amount: Number(cashEntryForm.value.amount),
@@ -2413,16 +2031,46 @@ const rdRemainingBudget = computed(() => {
   return (initialReserve + rdAllocationTotal.value) - rdRealizationTotal.value
 })
 
+// Breakdown Beban Riil per Kategori (Tanpa angka hardcode)
+const expenseBreakdown = computed(() => {
+  const expenses = financeStore.transactions.filter(t => t.type === 'expense')
+  const total = expenses.reduce((s, t) => s + Number(t.amount || 0), 0)
+  if (total <= 0) return []
+  const byCat = new Map()
+  for (const t of expenses) {
+    const cat = t.category || 'Lainnya'
+    byCat.set(cat, (byCat.get(cat) || 0) + Number(t.amount || 0))
+  }
+  const colors = ['bg-rose-500', 'bg-amber-500', 'bg-blue-500', 'bg-teal-500', 'bg-slate-500']
+  return [...byCat.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, amount], idx) => ({
+      name,
+      amount,
+      percentage: Math.round((amount / total) * 100),
+      color: colors[idx % colors.length]
+    }))
+})
+
 // Perhitungan Akuntansi Standar Laporan Laba Rugi (SAK EMKM)
 const accountingHpp = computed(() => {
-  const hppTx = financeStore.transactions
-    .filter(t => t.type === 'expense' && (t.category.toLowerCase().includes('bahan') || t.category.toLowerCase().includes('belanja')))
-    .reduce((sum, t) => sum + t.amount, 0)
-  return hppTx > 0 ? hppTx : Math.round(financeStore.totalExpense * 0.54)
+  return financeStore.transactions
+    .filter(t => t.type === 'expense' && (String(t.category || '').toLowerCase().includes('bahan') || String(t.category || '').toLowerCase().includes('hpp')))
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0)
 })
 
 const grossProfit = computed(() => {
   return financeStore.totalIncome - accountingHpp.value
+})
+
+const grossMarginPercent = computed(() => {
+  if (financeStore.totalIncome <= 0) return '0.0%'
+  return `${((grossProfit.value / financeStore.totalIncome) * 100).toFixed(1)}%`
+})
+
+const netMarginPercent = computed(() => {
+  if (financeStore.totalIncome <= 0) return '0.0%'
+  return `${((financeStore.netSavings / financeStore.totalIncome) * 100).toFixed(1)}%`
 })
 
 const opexExpenses = computed(() => {
@@ -2448,8 +2096,9 @@ function exportAccountingCsv() {
     return
   }
 
+  const companyTitle = (authStore.businessUser.companyName || 'USAHA SAYA').toUpperCase()
   const rows = [
-    ['PT CAKUE NUSANTARA BERKAH - BUKU JURNAL & AUDIT KEUANGAN RESMI'],
+    [`${companyTitle} - BUKU JURNAL & AUDIT KEUANGAN RESMI`],
     ['Tanggal Ekspor', new Date().toLocaleDateString('id-ID'), 'Dicetak Oleh', authStore.businessUser.name, 'Peran RBAC', authStore.currentRoleConfig.title],
     ['Cabang Operasional', authStore.businessUser.currentBranch],
     [],

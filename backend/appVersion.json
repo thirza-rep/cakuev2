@@ -1,12 +1,12 @@
 {
-  "version": "1.4.0",
-  "buildId": "20261217-140",
-  "nativeVersionCode": 4,
+  "version": "1.5.0",
+  "buildId": "20261217-150",
+  "nativeVersionCode": 5,
   "releaseDate": "2026-12-17",
-  "releaseNotes": "v1.4.0: Perbaikan Registrasi Google + Pilih Jenis Akun (Pribadi/Usaha), Pemisahan Role Tenant, Perbaikan Input Kas & Matriks Stok Cabang Dinamis, Hardening Auto-Rekap Bank (Blu/GoBiz/SMS/OS Test), dan Live PostgreSQL Inspector.",
+  "releaseNotes": "v1.5.0: Rombak UI/UX Dashboard Usaha bebas clutter (Kas Likuid, Omset, HPP, Laba, Saldo Rekening, Alert Stok Kritis & Notif Pending), Transfer Saldo Usaha, Hapus duplikasi cabang sidebar, dan perhitungan Analytics & P&L 100% dinamis.",
   "otaBundleUrl": "https://cakue.codevits.site/updates/dist-ota.zip",
   "windowsUpdateUrl": "https://cakue.codevits.site/updates/win",
-  "androidApkUrl": "https://cakue.codevits.site/updates/win/CAKUE-Android-v1.4.0.apk",
-  "windowsExeUrl": "https://cakue.codevits.site/updates/win/CAKUE-Setup-1.4.0.exe",
+  "androidApkUrl": "https://cakue.codevits.site/updates/win/CAKUE-Android-v1.5.0.apk",
+  "windowsExeUrl": "https://cakue.codevits.site/updates/win/CAKUE-Setup-1.5.0.exe",
   "publicReleaseUrl": "https://github.com/thirza-rep/cakue-app/releases/latest"
 }
