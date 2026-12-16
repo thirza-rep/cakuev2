@@ -154,15 +154,24 @@ jobs:
           generate_release_notes: true
 
       - name: Mirror Release to Public Branding Repo (cakue-app)
-        if: ${{ secrets.PUBLIC_RELEASE_TOKEN != '' }}
-        uses: softprops/action-gh-release@v3
-        with:
-          repository: thirza-rep/cakue-app
-          token: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
-          files: |
-            artifacts/android/*.apk
-            artifacts/ota/*.zip
+        env:
+          PUBLIC_RELEASE_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -z "$PUBLIC_RELEASE_TOKEN" ]; then
+            echo "PUBLIC_RELEASE_TOKEN not set; skipping mirror to thirza-rep/cakue-app."
+            exit 0
+          fi
+          GH_TOKEN="$PUBLIC_RELEASE_TOKEN" gh release create "$TAG_NAME" \
+            --repo thirza-rep/cakue-app \
+            --title "CAKUE $TAG_NAME" \
+            --generate-notes \
+            artifacts/android/*.apk \
+            artifacts/ota/*.zip \
+            artifacts/windows/*.exe || \
+          GH_TOKEN="$PUBLIC_RELEASE_TOKEN" gh release upload "$TAG_NAME" \
+            --repo thirza-rep/cakue-app \
+            --clobber \
+            artifacts/android/*.apk \
+            artifacts/ota/*.zip \
             artifacts/windows/*.exe
-          draft: false
-          prerelease: false
-          generate_release_notes: true
