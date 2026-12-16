@@ -53,6 +53,7 @@ import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from './stores/authStore'
 import { useSyncStore } from './stores/syncStore'
 import { useUpdateStore } from './stores/updateStore'
+import { useAutoCaptureStore } from './stores/autoCaptureStore'
 import OnboardingView from './components/onboarding/OnboardingView.vue'
 import LoginView from './components/auth/LoginView.vue'
 import RegisterView from './components/auth/RegisterView.vue'
@@ -65,6 +66,7 @@ import UpdateManager from './components/common/UpdateManager.vue'
 const authStore = useAuthStore()
 const syncStore = useSyncStore()
 const updateStore = useUpdateStore()
+const autoCaptureStore = useAutoCaptureStore()
 const authView = ref('onboarding')
 const isAiDrawerOpen = ref(false)
 let updatePollTimer = null
@@ -94,6 +96,7 @@ onMounted(() => {
     syncStore.checkConnectivity()
   }
   updateStore.initUpdater()
+  autoCaptureStore.initNativeListener()
   updatePollTimer = setInterval(() => {
     updateStore.checkForUpdates({ silent: true })
   }, 180000)

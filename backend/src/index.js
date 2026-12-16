@@ -10,6 +10,7 @@ import jwt from 'jsonwebtoken'
 import { pool, testDbConnection } from './db.js'
 import { ensureSchema } from './schemaInit.js'
 import { createWorkspaceRouter } from './workspaceRoutes.js'
+import { createAutoCaptureRouter } from './autoCaptureRoutes.js'
 
 dotenv.config()
 
@@ -298,6 +299,7 @@ app.get('/api/branches', optionalAuth, async (req, res) => {
 
 // 6b. Multi-Tenant Workspace ACID Sync Router
 app.use('/api', createWorkspaceRouter(authenticateToken))
+app.use('/api', createAutoCaptureRouter(authenticateToken))
 
 // 7. Endpoint Master Pengguna & Hak Akses (RBAC) - Dilindungi Autentikasi
 app.get('/api/users', authenticateToken, async (req, res) => {

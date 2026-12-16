@@ -157,6 +157,37 @@ export async function ensureSchema() {
         staff_list JSONB,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+
+      CREATE TABLE IF NOT EXISTS captured_notifications (
+        id VARCHAR(150) PRIMARY KEY,
+        owner_email VARCHAR(150) NOT NULL,
+        dedup_hash VARCHAR(128) NOT NULL,
+        source VARCHAR(40) NOT NULL DEFAULT 'android_notif',
+        package_name VARCHAR(150),
+        provider VARCHAR(60) NOT NULL,
+        raw_title TEXT,
+        raw_text TEXT NOT NULL,
+        tx_type VARCHAR(20),
+        amount NUMERIC(15, 2) DEFAULT 0.00,
+        account_name VARCHAR(120),
+        category VARCHAR(100),
+        merchant_or_sender VARCHAR(150),
+        confidence NUMERIC(4, 2) DEFAULT 0.00,
+        status VARCHAR(30) NOT NULL DEFAULT 'pending_review',
+        journal_tx_id VARCHAR(80),
+        captured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (owner_email, dedup_hash)
+      );
+
+      CREATE TABLE IF NOT EXISTS auto_capture_settings (
+        owner_email VARCHAR(150) PRIMARY KEY,
+        auto_post_enabled BOOLEAN DEFAULT FALSE,
+        min_confidence NUMERIC(4, 2) DEFAULT 0.70,
+        provider_account_map JSONB NOT NULL DEFAULT '{}'::jsonb,
+        webhook_token VARCHAR(100),
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
     `)
 
     // 3. Indexes for fast multi-tenant querying & idempotency
@@ -167,6 +198,7 @@ export async function ensureSchema() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_ledger_owner_lid ON inventory_ledger (owner_email, ledger_id) WHERE owner_email IS NOT NULL AND ledger_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_journal_owner_date ON journal_entries (owner_email, transaction_date DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_ledger_owner_created ON inventory_ledger (owner_email, id DESC);
+      CREATE INDEX IF NOT EXISTS idx_captured_owner_created ON captured_notifications (owner_email, created_at DESC);
     `)
 
     // 4. Populate metadata on default Jogja branches if missing

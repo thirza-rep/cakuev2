@@ -1257,6 +1257,11 @@
           />
         </div>
 
+        <!-- TAB 4b: AUTO-REKAP NOTIFIKASI BANK & E-WALLET -->
+        <div v-else-if="activeTab === 'auto-recap'" class="space-y-6">
+          <AutoRecapView />
+        </div>
+
         <!-- TAB 5: PROFIL PENGGUNA & KEAMANAN PIN RBAC -->
         <div v-else-if="activeTab === 'profile'" class="space-y-6">
           <ProfileView />
@@ -1990,6 +1995,7 @@ import OwnerManagementView from '../cakue-manage/OwnerManagementView.vue'
 import ProfileView from '../settings/ProfileView.vue'
 import AppSettingsView from '../settings/AppSettingsView.vue'
 import AboutModal from '../about/AboutModal.vue'
+import AutoRecapView from '../finance/AutoRecapView.vue'
 
 defineEmits(['toggle-ai'])
 
@@ -2078,7 +2084,8 @@ const mainNavigation = [
       { id: 'action-run-depreciation', label: 'Eksekusi Depresiasi', icon: 'calculator', type: 'action', role: 'isOwner' }
     ]
   },
-  { id: 'journal', label: 'Jurnal Transaksi Kas', icon: 'receipt', badge: null }
+  { id: 'journal', label: 'Jurnal Transaksi Kas', icon: 'receipt', badge: null },
+  { id: 'auto-recap', label: 'Auto-Rekap Notif Bank', icon: 'sparkles', badge: 'Auto' }
 ]
 
 const systemNavigation = [

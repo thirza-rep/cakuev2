@@ -3,6 +3,7 @@ FROM node:20-alpine AS build
 
 WORKDIR /app
 
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 COPY package*.json ./
 RUN npm install
 

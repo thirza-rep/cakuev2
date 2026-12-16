@@ -200,6 +200,38 @@ CREATE TABLE IF NOT EXISTS user_settings (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 10b. AUTO-REKAP NOTIFIKASI BANK & E-WALLET
+CREATE TABLE IF NOT EXISTS captured_notifications (
+    id VARCHAR(150) PRIMARY KEY,
+    owner_email VARCHAR(150) NOT NULL,
+    dedup_hash VARCHAR(128) NOT NULL,
+    source VARCHAR(40) NOT NULL DEFAULT 'android_notif',
+    package_name VARCHAR(150),
+    provider VARCHAR(60) NOT NULL,
+    raw_title TEXT,
+    raw_text TEXT NOT NULL,
+    tx_type VARCHAR(20),
+    amount NUMERIC(15, 2) DEFAULT 0.00,
+    account_name VARCHAR(120),
+    category VARCHAR(100),
+    merchant_or_sender VARCHAR(150),
+    confidence NUMERIC(4, 2) DEFAULT 0.00,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending_review',
+    journal_tx_id VARCHAR(80),
+    captured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (owner_email, dedup_hash)
+);
+
+CREATE TABLE IF NOT EXISTS auto_capture_settings (
+    owner_email VARCHAR(150) PRIMARY KEY,
+    auto_post_enabled BOOLEAN DEFAULT FALSE,
+    min_confidence NUMERIC(4, 2) DEFAULT 0.70,
+    provider_account_map JSONB NOT NULL DEFAULT '{}'::jsonb,
+    webhook_token VARCHAR(100),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 11. USER SESSIONS & HAK AKSES (RBAC)
 CREATE TABLE IF NOT EXISTS users (
     id VARCHAR(50) PRIMARY KEY,

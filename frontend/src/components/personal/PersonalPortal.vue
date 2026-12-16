@@ -1341,6 +1341,11 @@
           </div>
         </div>
 
+        <!-- TAB 5b: AUTO-REKAP NOTIFIKASI BANK & E-WALLET -->
+        <div v-else-if="activeTab === 'auto-recap'" class="space-y-6">
+          <AutoRecapView />
+        </div>
+
         <!-- TAB 6: PROFIL PENGGUNA & PIN KEAMANAN -->
         <div v-else-if="activeTab === 'profile'" class="space-y-6">
           <ProfileView />
@@ -1957,6 +1962,7 @@ import QrisActionModal from './QrisActionModal.vue'
 import ExcelMutationReportModal from './ExcelMutationReportModal.vue'
 import AboutModal from '../about/AboutModal.vue'
 import UpgradeBusinessModal from './UpgradeBusinessModal.vue'
+import AutoRecapView from '../finance/AutoRecapView.vue'
 
 defineEmits(['toggle-ai'])
 
@@ -2161,7 +2167,8 @@ const personalNavigation = [
   { id: 'mutations', label: 'Riwayat Mutasi', icon: 'receipt', badge: null },
   { id: 'excel-report', label: 'Laporan Mutasi Excel', icon: 'chart', badge: 'Excel' },
   { id: 'pockets', label: 'Kantong Rekening', icon: 'credit-card', badge: null },
-  { id: 'debts', label: 'Buku Utang & Piutang', icon: 'debt', badge: null }
+  { id: 'debts', label: 'Buku Utang & Piutang', icon: 'debt', badge: null },
+  { id: 'auto-recap', label: 'Auto-Rekap Notif Bank', icon: 'sparkles', badge: 'Auto' }
 ]
 
 function handleNavClick(item) {

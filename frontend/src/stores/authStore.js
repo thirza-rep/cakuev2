@@ -7,6 +7,7 @@ import { useStockStore } from './stockStore'
 import { usePosStore } from './posStore'
 import { useSettingsStore } from './settingsStore'
 import { useSyncStore } from './syncStore'
+import { useAutoCaptureStore } from './autoCaptureStore'
 
 // 1. DEFINISI ROLE & MATRIX HAK AKSES (RBAC) ENTERPRISE
 export const ROLES = {
@@ -15,7 +16,7 @@ export const ROLES = {
     title: 'Super Admin (Root Platform)',
     badge: 'Super Admin (Root)',
     color: 'bg-indigo-100 text-indigo-900 border-indigo-300 font-extrabold',
-    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'branches', 'owners', 'settings', 'profile'],
+    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'auto-recap', 'branches', 'owners', 'settings', 'profile'],
     defaultModule: 'dashboard',
     canSwitchBranch: true,
     canExportReports: true,
@@ -42,7 +43,7 @@ export const ROLES = {
     title: 'Owner & Direktur Bisnis',
     badge: 'Owner (Tenant)',
     color: 'bg-purple-100 text-purple-800 border-purple-200',
-    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'branches', 'settings', 'profile'],
+    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'assets', 'journal', 'auto-recap', 'branches', 'settings', 'profile'],
     defaultModule: 'dashboard',
     canSwitchBranch: true,
     canExportReports: true,
@@ -69,7 +70,7 @@ export const ROLES = {
     title: 'Manajer Cabang',
     badge: 'Manajer Cabang',
     color: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'journal', 'branches', 'settings', 'profile'],
+    allowedModules: ['dashboard', 'analytics', 'pos', 'inventory', 'journal', 'auto-recap', 'branches', 'settings', 'profile'],
     defaultModule: 'dashboard',
     canSwitchBranch: true,
     canExportReports: true,
@@ -367,7 +368,7 @@ export const useAuthStore = defineStore('auth', () => {
         title: 'Nasabah Pribadi',
         badge: 'Personal User',
         color: 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold',
-        allowedModules: ['overview', 'quick-record', 'analytics', 'mutations', 'excel-report', 'pockets', 'debts', 'profile'],
+        allowedModules: ['overview', 'quick-record', 'analytics', 'mutations', 'excel-report', 'pockets', 'debts', 'auto-recap', 'profile'],
         defaultModule: 'overview',
         canSwitchBranch: false,
         canExportReports: false,
@@ -1216,6 +1217,7 @@ export const useAuthStore = defineStore('auth', () => {
       setStore.syncUser(userObj)
       if (userObj?.email && localStorage.getItem('cakue_auth_token')) {
         bootstrapFromServer(userObj)
+        useAutoCaptureStore().syncNativeConfig()
       }
     } catch (e) {
       console.warn('[AUTH] Could not sync stores:', e)
