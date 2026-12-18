@@ -321,7 +321,7 @@
 
             <!-- Active Breadcrumb Title -->
             <div class="hidden sm:block">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Modul ERP</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Menu Utama</div>
               <div class="text-sm font-black text-slate-900 leading-tight">
                 {{ activeTabLabel }}
               </div>
@@ -1774,7 +1774,7 @@ const mainNavigation = [
     subItems: [
       { id: 'saldo', label: 'Matriks Saldo Stok', icon: 'box', type: 'view' },
       { id: 'transfers', label: 'Surat Jalan Cabang', icon: 'truck', type: 'view' },
-      { id: 'mutations', label: 'Buku Mutasi Audit', icon: 'receipt', type: 'view' },
+      { id: 'mutations', label: 'Riwayat Mutasi Stok', icon: 'receipt', type: 'view' },
       { id: 'action-inbound', label: 'Restock Masuk', icon: 'income', type: 'action', role: 'canManageStock' },
       { id: 'action-outbound', label: 'Catat Rusak', icon: 'expense', type: 'action', role: 'canManageStock' },
       { id: 'action-product', label: 'Produk Baru', icon: 'plus', type: 'action', role: 'canAddProduct' },
@@ -1824,7 +1824,7 @@ const allowedSystemNavigation = computed(() => {
 const activeTabLabel = computed(() => {
   const allTabs = [...mainNavigation, ...systemNavigation]
   const current = allTabs.find(t => t.id === activeTab.value)
-  return current ? current.label : 'Modul ERP'
+  return current ? current.label : 'Ringkasan Usaha'
 })
 
 // State Sub-Menu & Aksi Terpadu untuk Inventaris & Stok
