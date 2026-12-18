@@ -493,10 +493,11 @@ export function createWorkspaceRouter(authenticateToken) {
     try {
       await client.query('BEGIN')
 
-      await client.query(`
+      const orderIns = await client.query(`
         INSERT INTO pos_orders (id, owner_email, client_id, order_date, branch_id, branch_name, customer, phone, items, subtotal, discount, tax, total, payment_method, cash_given, change_due, cashier_name, status)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, $17, $18)
         ON CONFLICT (owner_email, client_id) DO NOTHING
+        RETURNING id
       `, [
         dbId(ownerEmail, order.id), ownerEmail, order.id, order.date || '', branchId || order.branchId || 'jogja-1',
         order.branch || 'Cabang 1 - Malioboro', order.customer || 'Pelanggan Umum', order.phone || '-',
@@ -504,6 +505,11 @@ export function createWorkspaceRouter(authenticateToken) {
         Number(order.tax) || 0, Number(order.total) || 0, order.paymentMethod || 'CASH',
         Number(order.cashGiven) || 0, Number(order.changeDue) || 0, order.cashierName || 'Kasir POS Toko', order.status || 'PAID'
       ])
+
+      if (orderIns.rows.length === 0) {
+        await client.query('COMMIT')
+        return res.json({ success: true, idempotent: true, message: 'Order sudah diproses sebelumnya' })
+      }
 
       const effectiveBranch = branchId || order.branchId || 'jogja-1'
       for (const item of (order.items || [])) {
@@ -514,7 +520,16 @@ export function createWorkspaceRouter(authenticateToken) {
 
         const bsRes = await client.query('SELECT qty FROM branch_stocks WHERE owner_email = $1 AND branch_id = $2 AND product_id = $3', [ownerEmail, effectiveBranch, pFid])
         const curQty = bsRes.rows[0] ? Number(bsRes.rows[0].qty) : 0
-        const nextQty = Math.max(0, curQty - (Number(item.qty) || 0))
+        const reqQty = Number(item.qty) || 0
+        if (reqQty <= 0) {
+          await client.query('ROLLBACK')
+          return res.status(400).json({ success: false, message: `Jumlah item ${prodCheck.rows[0].name} harus lebih dari 0` })
+        }
+        if (curQty < reqQty) {
+          await client.query('ROLLBACK')
+          return res.status(400).json({ success: false, message: `Stok ${prodCheck.rows[0].name} tidak mencukupi (tersedia ${curQty}, diminta ${reqQty})` })
+        }
+        const nextQty = curQty - reqQty
         await client.query(`
           INSERT INTO branch_stocks (owner_email, branch_id, product_id, client_product_id, qty)
           VALUES ($1, $2, $3, $4, $5)
@@ -598,6 +613,10 @@ export function createWorkspaceRouter(authenticateToken) {
   router.post('/finance/transactions', authenticateToken, async (req, res) => {
     const ownerEmail = resolveOwnerEmail(req)
     const tx = req.body || {}
+    const amt = Number(tx.amount)
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return res.status(400).json({ success: false, message: 'Nominal transaksi harus lebih dari 0' })
+    }
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
@@ -654,18 +673,43 @@ export function createWorkspaceRouter(authenticateToken) {
 
   router.delete('/finance/transactions/:id', authenticateToken, async (req, res) => {
     const ownerEmail = resolveOwnerEmail(req)
+    const client = await pool.connect()
     try {
-      await pool.query('DELETE FROM journal_entries WHERE owner_email = $1 AND tx_id = $2', [ownerEmail, req.params.id])
+      await client.query('BEGIN')
+      const existing = await client.query(
+        'SELECT id, tx_type, amount, account_name FROM journal_entries WHERE owner_email = $1 AND tx_id = $2 LIMIT 1',
+        [ownerEmail, req.params.id]
+      )
+      if (existing.rows.length > 0) {
+        const entry = existing.rows[0]
+        const acc = await findAccountByNameOrId(client, ownerEmail, entry.account_name)
+        const amt = Number(entry.amount) || 0
+        if (acc && amt > 0) {
+          if (entry.tx_type === 'income') {
+            await client.query('UPDATE accounts SET current_balance = GREATEST(0, current_balance - $1) WHERE id = $2', [amt, acc.id])
+          } else if (entry.tx_type === 'expense') {
+            await client.query('UPDATE accounts SET current_balance = current_balance + $1 WHERE id = $2', [amt, acc.id])
+          }
+        }
+        await client.query('DELETE FROM journal_entries WHERE id = $1', [entry.id])
+      }
+      await client.query('COMMIT')
       res.json({ success: true })
     } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
       res.status(500).json({ success: false, error: err.message })
+    } finally {
+      client.release()
     }
   })
 
   router.post('/finance/transfer', authenticateToken, async (req, res) => {
     const ownerEmail = resolveOwnerEmail(req)
     const { fromAccount, toAccount, amount, note, tx } = req.body || {}
-    const amt = Number(amount) || 0
+    const amt = Number(amount)
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return res.status(400).json({ success: false, message: 'Nominal pindah saldo harus lebih dari 0' })
+    }
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
@@ -675,13 +719,21 @@ export function createWorkspaceRouter(authenticateToken) {
         await client.query('ROLLBACK')
         return res.status(404).json({ success: false, message: 'Rekening asal atau tujuan tidak ditemukan di database' })
       }
-      await client.query('UPDATE accounts SET current_balance = GREATEST(0, current_balance - $1) WHERE id = $2', [amt, fromAcc.id])
+      if (fromAcc.id === toAcc.id) {
+        await client.query('ROLLBACK')
+        return res.status(400).json({ success: false, message: 'Rekening asal dan tujuan tidak boleh sama' })
+      }
+      if (Number(fromAcc.current_balance) < amt) {
+        await client.query('ROLLBACK')
+        return res.status(400).json({ success: false, message: `Saldo ${fromAcc.name} tidak mencukupi untuk transfer Rp ${amt.toLocaleString('id-ID')}` })
+      }
+      await client.query('UPDATE accounts SET current_balance = current_balance - $1 WHERE id = $2', [amt, fromAcc.id])
       await client.query('UPDATE accounts SET current_balance = current_balance + $1 WHERE id = $2', [amt, toAcc.id])
       const jId = await insertJournalTx(client, ownerEmail, tx || {
         id: `TRF-${Date.now().toString().slice(-6)}`,
         category: 'Transfer Saldo',
         desc: `Pindah Dana ${fromAccount} -> ${toAccount}${note ? ` (${note})` : ''}`,
-        type: 'expense',
+        type: 'transfer',
         amount: amt,
         account: fromAccount,
         tag: 'Internal Transfer'

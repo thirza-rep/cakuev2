@@ -244,33 +244,23 @@
       <!-- Sidebar Bottom Info (Sync Telemetry & Branch Status) -->
       <div class="p-3 border-t border-slate-200 bg-slate-50/70">
         <div v-if="!isSidebarCollapsed" class="px-2 py-1.5 space-y-1 text-xs">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 font-bold text-[11px] truncate" :class="syncStore.status === 'offline' || syncStore.status === 'error' ? 'text-amber-700' : 'text-emerald-800'">
-              <span
-                class="w-2 h-2 rounded-full shrink-0"
-                :class="[
-                  syncStore.status === 'syncing' ? 'bg-sky-500 animate-ping' :
-                  syncStore.status === 'offline' || syncStore.status === 'error' ? 'bg-amber-500' :
-                  'bg-emerald-500 animate-pulse'
-                ]"
-              ></span>
-              <span class="truncate">{{ syncStore.statusLabel }}</span>
+          <div v-if="syncStore.status === 'offline' || syncStore.status === 'error'" class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 font-bold text-[11px] truncate text-amber-700">
+              <span class="w-2 h-2 rounded-full shrink-0 bg-amber-500"></span>
+              <span class="truncate">Koneksi Terputus</span>
             </div>
             <button
               @click="authStore.bootstrapFromServer(authStore.currentUser)"
               type="button"
-              :disabled="syncStore.status === 'syncing'"
-              class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-              title="Sinkronkan ulang dengan PostgreSQL"
+              class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-amber-300 text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer shrink-0"
             >
-              Sync
+              Hubungkan
             </button>
           </div>
-          <div class="text-[10px] text-slate-500 truncate flex items-center justify-between gap-1">
+          <div class="text-[11px] font-semibold text-slate-600 truncate flex items-center justify-between gap-1">
             <span class="truncate">{{ authStore.businessUser.currentBranch }}</span>
-            <span v-if="syncStore.lastSyncedAt" class="font-mono text-[9px] text-slate-400 shrink-0">{{ syncStore.lastSyncedAt }}</span>
           </div>
-          <div class="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/70">
+          <div v-if="authStore.isSuperAdmin" class="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/70">
             <span class="text-[10px] font-mono text-slate-500">v{{ updateStore.currentVersion }}</span>
             <button
               @click="updateStore.handleShortcutTrigger()"
@@ -287,17 +277,14 @@
             </button>
           </div>
         </div>
-        <div v-else class="flex justify-center py-1">
+        <div v-else-if="syncStore.status === 'offline' || syncStore.status === 'error'" class="flex justify-center py-1">
           <button
             @click="authStore.bootstrapFromServer(authStore.currentUser)"
             type="button"
             class="w-6 h-6 flex items-center justify-center rounded-full hover:bg-slate-200/70 cursor-pointer"
-            :title="syncStore.statusLabel"
+            title="Koneksi Terputus - Klik untuk menghubungkan"
           >
-            <span
-              class="w-2.5 h-2.5 rounded-full"
-              :class="syncStore.status === 'offline' || syncStore.status === 'error' ? 'bg-amber-500' : 'bg-emerald-500'"
-            ></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
           </button>
         </div>
       </div>
@@ -1820,7 +1807,7 @@ const mainNavigation = [
 ]
 
 const systemNavigation = [
-  { id: 'owners', label: 'Manajemen Owner & Tenant', icon: 'shield', badge: 'Root' },
+  { id: 'owners', label: 'Manajemen Owner & Usaha', icon: 'shield', badge: 'Root' },
   { id: 'db-inspector', label: 'Monitor PostgreSQL', icon: 'shield', badge: 'Live' },
   { id: 'profile', label: 'Profil & Keamanan', icon: 'user', badge: null },
   { id: 'settings', label: 'Pengaturan Aplikasi', icon: 'settings', badge: null }

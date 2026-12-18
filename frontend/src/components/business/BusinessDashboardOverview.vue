@@ -11,7 +11,7 @@
             Siapkan Operasional {{ authStore.businessUser.companyName || 'Usaha Anda' }}
           </h2>
           <p class="text-xs text-slate-600">
-            Lengkapi langkah awal di bawah agar kasir POS, stok, dan pembukuan langsung sinkron ke PostgreSQL.
+            Lengkapi langkah awal di bawah agar kasir POS, stok, dan pembukuan langsung siap digunakan.
           </p>
         </div>
         <span class="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full bg-white border border-emerald-200 text-emerald-800 self-start sm:self-auto shrink-0">
